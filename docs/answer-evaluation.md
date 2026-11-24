@@ -75,8 +75,11 @@ passed) and has not yet confirmed this fix on the full set.
   model described the flow instead of the rule ("less than half supported or no evidence").
 - **Uploads answering a project question.** "How many users does this project have?" retrieved the
   uploaded report too, and the answer mentioned its 600 planned households.
-- **Derived figures removed.** Asked how revenue changed, the model computed "up 0.48 million";
-  the report does not state that number, so it was removed together with the "11%" beside it.
+- **Derived figures removed (fixed since).** Asked how revenue changed, the model computed "up 0.48
+  million"; the report does not state that number, so it was removed together with the "11%"
+  beside it. Figures computed from two stated numbers are now kept; see
+  [grounding-verification.md](grounding-verification.md#contradiction-checks-policy-v2). A
+  re-run of the 11 uploaded-report questions passed 11 of 11.
 - **Grouped-digit upload limit.** The third run still failed this question after the grouped-digit
   fix; the cause is not yet known.
 

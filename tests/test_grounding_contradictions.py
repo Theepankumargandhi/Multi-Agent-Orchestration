@@ -126,3 +126,59 @@ def test_repair_drops_citations_left_without_their_sentence():
     assert isinstance(report, GroundingReport)
     repaired = repair_answer(report.model_copy(update={"action": "repair"}), [], answer)
     assert "【" not in repaired.replace("【source=report.pdf, page=1】", "")
+
+
+REVENUE = "Revenue was 4.82 million euro in 2025, up 11 percent from 4.34 million euro in 2024."
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        # 4.82 - 4.34 = 0.48, at the precision the claim states it.
+        "Revenue rose by 0.48 million euro from 2024 to 2025, an increase of 11 percent.",
+        "Revenue was 4.82 million euro in 2025, up about 0.5 million euro on 2024.",
+        # (4.82 - 4.34) / 4.34 = 11.06%.
+        "Revenue grew 11.1% from 4.34 million euro in 2024 to 4.82 million euro in 2025.",
+        # 4.82 + 4.34 = 9.16.
+        "Revenue over 2024 and 2025 totalled 9.16 million euro combined.",
+        # 4.82 / 4.34 = 1.11.
+        "Revenue in 2025 was 1.11 times the 2024 revenue of 4.34 million euro.",
+    ],
+)
+def test_figures_computed_from_the_evidence_are_supported(claim):
+    assessment = _claim(claim, REVENUE)
+    assert assessment.contradiction == ""
+    assert assessment.supported
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        # Wrong arithmetic.
+        "Revenue rose by 0.52 million euro from 2024 to 2025.",
+        "Revenue grew 15% from 4.34 million euro in 2024 to 4.82 million euro in 2025.",
+        # Right result, but the clause does not say it did that arithmetic.
+        "Revenue was 0.48 million euro in 2025.",
+        # A ratio needs "times"; a difference cannot pass as a ratio.
+        "Revenue in 2025 was 0.48 times the 2024 revenue.",
+        # Years are not operands: 2025 - 2024 = 1.
+        "Revenue rose 1 million euro from 2024 to 2025.",
+    ],
+)
+def test_wrong_or_unexplained_figures_are_still_contradictions(claim):
+    assessment = _claim(claim, REVENUE)
+    assert assessment.contradiction == "numeric"
+    assert not assessment.supported
+
+
+def test_operands_come_from_any_retrieved_sentence_about_the_subject():
+    evidence = "Revenue was 4.82 million euro in 2025.\n\nIn 2024, revenue was 4.34 million euro."
+    assessment = _claim("Revenue rose 0.48 million euro between 2024 and 2025.", evidence)
+    assert assessment.supported
+
+
+def test_percentage_points_come_from_two_percentages_not_from_amounts():
+    evidence = "Grid curtailment rose to 7 percent of output in 2025, from 4 percent of output in 2024."
+    assert _claim("Grid curtailment of output rose 3 percentage points from 2024 to 2025.", evidence).supported
+    # 7 + 4 = 11 is not a share of output that was ever stated or implied by a change word here.
+    assert _claim("Grid curtailment was 11 percent of output in 2025.", evidence).contradiction == "numeric"
