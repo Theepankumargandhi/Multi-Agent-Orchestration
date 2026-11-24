@@ -20,6 +20,10 @@ survives, it says it doesn't have enough evidence instead of guessing.
 - **Checks every answer.** A grounding verifier maps each claim to evidence, rejects citations to
   pages it never retrieved, and catches claims that contradict their source (numbers, negation,
   opposite words). See [docs/grounding-verification.md](docs/grounding-verification.md).
+- **Fact-checks other assistants' answers.** As an MCP server, CiteRight gives Claude Desktop,
+  Claude Code or Cursor two tools: search your documents with page citations, and check any
+  answer claim by claim (supported, unsupported or contradicted, with the deciding page). See
+  [docs/mcp-server.md](docs/mcp-server.md).
 - **Refuses unsafe requests.** A moderation model checks each message first and fails closed.
 - **Does exact maths.** Arithmetic goes to a calculator, not the language model.
 - **Remembers conversations.** Threads persist per user; approval decisions survive an API restart.
@@ -178,6 +182,7 @@ A live smoke test against Groq is opt-in:
 | Path | Contents |
 |---|---|
 | `agent/` | LangGraph agent, retrieval, grounding, safety, memory, tools |
+| `run_mcp.py`, `agent/citeright_mcp.py` | CiteRight as an MCP server |
 | `service/` | FastAPI app: auth, streaming, approvals, conversation store |
 | `frontend/` | React UI |
 | `evals/` | Offline evaluation gates and datasets |
