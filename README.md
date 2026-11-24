@@ -121,6 +121,7 @@ deletes accounts, chats and uploads.
 | `GROUNDING_VERIFICATION_ENABLED` | `true` in `.env.example` | Check claims before release. While on, answers from evidence stream sentence by sentence, each shown once its sources support it. |
 | `EVIDENCE_QUALITY_ENABLED` | `false` | Drop duplicate, stale, injected or conflicting web evidence; web answers then need 2+ independent sources. |
 | `GRAPH_WEB_HITL_ENABLED` | `true` | Ask before each web search. |
+| `TAVILY_API_KEY` | – | Search with [Tavily](https://tavily.com) (free tier: 1,000 searches a month) instead of the free DuckDuckGo-library backends, which often return nothing or only news. Without it, or if Tavily fails, the free backends are used. |
 | `RAG_EMBEDDING_BACKEND` | `local` | `local` (free) or `openai`. |
 | `AGENT_MEMORY_ENABLED` | `false` | Opt-in long-term memory per user. |
 | `MAX_UPLOAD_BYTES` | `10485760` | Largest file accepted by **Upload a document** (other requests keep `MAX_REQUEST_BYTES`). |
@@ -168,7 +169,9 @@ A live smoke test against Groq is opt-in:
   questions; scoring is strict keyword matching, and results vary by a question or two between runs.
 - Groq's free tier allows the safety model 3 requests a minute; beyond that a second model does the
   check, so answers no longer wait.
-- Web search uses DuckDuckGo results and can return nothing for narrow queries.
+- Without `TAVILY_API_KEY`, web search uses free backends that block automated clients
+  unpredictably; questions about recent events get the weakest results. Factual questions
+  search web pages before news, and other backends are tried when the first returns nothing.
 
 ## Repository map
 

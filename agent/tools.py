@@ -318,6 +318,71 @@ def _normalize_results(items: Iterable[dict[str, Any]], max_results: int = 5) ->
     return "\n".join(lines)
 
 
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
+TAVILY_SEARCH_URL = os.getenv("TAVILY_SEARCH_URL", "https://api.tavily.com/search").strip()
+TAVILY_TIMEOUT_SECONDS = float(os.getenv("TAVILY_TIMEOUT_SECONDS", "15"))
+# Free search backends block automated clients unpredictably; when the first
+# choice returns nothing, these are tried together before giving up.
+WEB_FALLBACK_BACKENDS = os.getenv("WEB_FALLBACK_BACKENDS", "yahoo,google,bing,brave").strip()
+
+
+def _tavily_search(query: str, max_results: int, recency_days: int | None) -> list[dict[str, Any]]:
+    """Search with Tavily, an API built for agents. Results use the DuckDuckGo field names."""
+    import requests
+
+    payload: dict[str, Any] = {
+        "query": query[:400],
+        "max_results": max(1, min(int(max_results), 20)),
+        "search_depth": "basic",
+        "topic": "news" if recency_days else "general",
+    }
+    if recency_days:
+        payload["days"] = int(recency_days)
+    response = requests.post(
+        TAVILY_SEARCH_URL,
+        json=payload,
+        headers={"Authorization": f"Bearer {TAVILY_API_KEY}"},
+        timeout=TAVILY_TIMEOUT_SECONDS,
+    )
+    if response.status_code != 200:
+        # Never echo the request: it carries the key.
+        raise RuntimeError(f"HTTP {response.status_code}")
+    rows = (response.json() or {}).get("results") or []
+    return [
+        {
+            "title": row.get("title") or "",
+            "href": row.get("url") or "",
+            "body": row.get("content") or "",
+            "date": row.get("published_date") or "",
+        }
+        for row in rows
+        if isinstance(row, dict)
+    ]
+
+
+def _ddg_search(
+    kind: str,
+    query: str,
+    max_results: int,
+    timelimit: str | None = None,
+    backend: str | None = None,
+) -> list[dict[str, Any]]:
+    """One DuckDuckGo-library call: kind is "news" or "text"."""
+    kwargs: dict[str, Any] = {"max_results": max_results}
+    if timelimit:
+        kwargs["timelimit"] = timelimit
+    if backend:
+        kwargs["backend"] = backend
+    with DDGS(timeout=20) as ddgs:
+        search = ddgs.news if kind == "news" else ddgs.text
+        try:
+            return list(search(query, **kwargs))
+        except TypeError:
+            kwargs.pop("timelimit", None)
+            kwargs.pop("backend", None)
+            return list(search(query, **kwargs))
+
+
 def perform_web_search(
     query: str,
     max_results: int = 5,
@@ -326,12 +391,15 @@ def perform_web_search(
     return_meta: bool = False,
 ) -> str | tuple[str, dict[str, Any]]:
     """
-    Robust web retrieval with retries/fallbacks for news-heavy queries.
+    Search the web and return results as "- title / Link / Date / Snippet" blocks.
 
     Order:
-    1) DuckDuckGo news
-    2) DuckDuckGo text
-    3) LangChain DuckDuckGoSearchResults wrapper
+    1) Tavily, when TAVILY_API_KEY is set
+    2) DuckDuckGo-library searches: web pages first for factual questions, news
+       first when the question asks for a recent period; a second try on other
+       backends when the first returns nothing
+    3) Recent questions with nothing in the period: the freshest relevant results
+    4) LangChain DuckDuckGoSearchResults wrapper
     """
     q = (query or "").strip()
     if not q:
@@ -352,97 +420,68 @@ def perform_web_search(
     timelimit = _timelimit_for_days(recency_days)
     topic_query = (relevance_query or q).strip()
 
-    # Attempt 1: news search (best for 'latest/news' style prompts).
-    try:
-        with DDGS(timeout=20) as ddgs:
-            kwargs: dict[str, Any] = {"max_results": max_results}
-            if timelimit:
-                kwargs["timelimit"] = timelimit
-            try:
-                news = list(ddgs.news(q, **kwargs))
-            except TypeError:
-                kwargs.pop("timelimit", None)
-                news = list(ddgs.news(q, **kwargs))
-        filtered_news = _filter_by_recency(news, recency_days, require_dated=True)
-        filtered_news = _filter_by_relevance(
-            filtered_news,
-            relevance_query=topic_query,
-            strict=bool(recency_days),
-        )
-        filtered_news = _sort_by_freshness(filtered_news)
-        formatted = _normalize_results(filtered_news, max_results=max_results)
-        if formatted:
-            _cache_set_web(cache_key, formatted)
-            meta = {"cache_hit": False, "cache_backend": "none", "source": "web_live"}
-            return (formatted, meta) if return_meta else formatted
+    def finish(items: list[dict[str, Any]], source: str, *, require_dated: bool, strict: bool):
+        kept = _filter_by_recency(items, recency_days, require_dated=require_dated)
+        kept = _filter_by_relevance(kept, relevance_query=topic_query, strict=strict)
         if recency_days:
-            errors.append(f"ddg.news: no dated results within last {recency_days} days")
-        if topic_query:
-            errors.append("ddg.news: no topical results matching query terms")
-    except Exception as e:
-        errors.append(f"ddg.news: {e}")
+            kept = _sort_by_freshness(kept)
+        formatted = _normalize_results(kept, max_results=max_results)
+        if not formatted:
+            return None
+        _cache_set_web(cache_key, formatted)
+        meta = {"cache_hit": False, "cache_backend": "none", "source": source}
+        return (formatted, meta) if return_meta else formatted
 
-    # Attempt 2: text search fallback.
-    try:
-        with DDGS(timeout=20) as ddgs:
-            kwargs = {"max_results": max_results}
-            if timelimit:
-                kwargs["timelimit"] = timelimit
-            try:
-                text_results = list(ddgs.text(q, **kwargs))
-            except TypeError:
-                kwargs.pop("timelimit", None)
-                text_results = list(ddgs.text(q, **kwargs))
-        filtered_text = _filter_by_recency(text_results, recency_days, require_dated=True)
-        filtered_text = _filter_by_relevance(
-            filtered_text,
-            relevance_query=topic_query,
-            strict=bool(recency_days),
+    if TAVILY_API_KEY:
+        try:
+            result = finish(
+                _tavily_search(q, max_results, recency_days),
+                "tavily",
+                require_dated=False,
+                strict=False,
+            )
+            if result is not None:
+                return result
+            errors.append("tavily: no relevant results")
+        except Exception as e:
+            errors.append(f"tavily: {e}")
+
+    # A factual question ("population of Lisbon") wants reference pages, not
+    # whatever news mentions its words; a recent-period question wants news.
+    text_attempts: list[tuple[str, str | None]] = [("text", None)]
+    if WEB_FALLBACK_BACKENDS:
+        text_attempts.append(("text", WEB_FALLBACK_BACKENDS))
+    attempts = [("news", None), *text_attempts] if recency_days else [*text_attempts, ("news", None)]
+    for kind, backend in attempts:
+        label = f"ddg.{kind}" + (f"[{backend}]" if backend else "")
+        try:
+            items = _ddg_search(kind, q, max_results, timelimit, backend)
+        except Exception as e:
+            errors.append(f"{label}: {e}")
+            continue
+        result = finish(items, "web_live", require_dated=bool(recency_days), strict=bool(recency_days))
+        if result is not None:
+            return result
+        errors.append(
+            f"{label}: no results within last {recency_days} days"
+            if recency_days
+            else f"{label}: no topical results matching query terms"
         )
-        filtered_text = _sort_by_freshness(filtered_text)
-        formatted = _normalize_results(filtered_text, max_results=max_results)
-        if formatted:
-            _cache_set_web(cache_key, formatted)
-            meta = {"cache_hit": False, "cache_backend": "none", "source": "web_live"}
-            return (formatted, meta) if return_meta else formatted
-        if recency_days:
-            errors.append(f"ddg.text: no results within last {recency_days} days")
-        if topic_query:
-            errors.append("ddg.text: no topical results matching query terms")
-    except Exception as e:
-        errors.append(f"ddg.text: {e}")
 
     # If strict recency produced nothing, relax to "freshest available relevant".
     if recency_days:
-        try:
-            with DDGS(timeout=20) as ddgs:
-                news_relaxed = list(ddgs.news(q, max_results=max(max_results * 3, 15)))
-            relaxed_news = _filter_by_relevance(news_relaxed, relevance_query=topic_query, strict=False)
-            relaxed_news = _sort_by_freshness(relaxed_news)
-            formatted = _normalize_results(relaxed_news, max_results=max_results)
-            if formatted:
-                _cache_set_web(cache_key, formatted)
-                meta = {"cache_hit": False, "cache_backend": "none", "source": "web_live_relaxed"}
-                return (formatted, meta) if return_meta else formatted
-            errors.append("ddg.news: no relevant results after relaxed recency fallback")
-        except Exception as e:
-            errors.append(f"ddg.news.relaxed: {e}")
+        for kind in ("news", "text"):
+            try:
+                items = _ddg_search(kind, q, max(max_results * 3, 15))
+            except Exception as e:
+                errors.append(f"ddg.{kind}.relaxed: {e}")
+                continue
+            result = finish(items, "web_live_relaxed", require_dated=False, strict=False)
+            if result is not None:
+                return result
+            errors.append(f"ddg.{kind}: no relevant results after relaxed recency fallback")
 
-        try:
-            with DDGS(timeout=20) as ddgs:
-                text_relaxed = list(ddgs.text(q, max_results=max(max_results * 3, 15)))
-            relaxed_text = _filter_by_relevance(text_relaxed, relevance_query=topic_query, strict=False)
-            relaxed_text = _sort_by_freshness(relaxed_text)
-            formatted = _normalize_results(relaxed_text, max_results=max_results)
-            if formatted:
-                _cache_set_web(cache_key, formatted)
-                meta = {"cache_hit": False, "cache_backend": "none", "source": "web_live_relaxed"}
-                return (formatted, meta) if return_meta else formatted
-            errors.append("ddg.text: no relevant results after relaxed recency fallback")
-        except Exception as e:
-            errors.append(f"ddg.text.relaxed: {e}")
-
-    # Attempt 3: original wrapper fallback.
+    # Last resort: the LangChain wrapper.
     try:
         web_search = _get_web_search_wrapper()
         if web_search is None:
