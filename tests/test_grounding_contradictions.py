@@ -182,3 +182,22 @@ def test_percentage_points_come_from_two_percentages_not_from_amounts():
     assert _claim("Grid curtailment of output rose 3 percentage points from 2024 to 2025.", evidence).supported
     # 7 + 4 = 11 is not a share of output that was ever stated or implied by a change word here.
     assert _claim("Grid curtailment was 11 percent of output in 2025.", evidence).contradiction == "numeric"
+
+
+PILOT = "The 2 MWh battery storage pilot was delayed to 2026 because grid connection permits were not issued in time."
+
+
+@pytest.mark.parametrize(
+    ("claim", "kept"),
+    [
+        ("The battery storage pilot was delayed because the supplier went bankrupt.", False),
+        ("The battery storage pilot was delayed due to a shortage of batteries from China.", False),
+        ("The battery storage pilot was delayed because grid connection permits were not issued in time.", True),
+        ("The battery storage pilot was delayed because of late grid permits.", True),
+        ("The battery storage pilot was delayed to 2026.", True),
+    ],
+)
+def test_a_stated_reason_must_itself_be_in_the_evidence(claim, kept):
+    assessment = _claim(claim, PILOT)
+    assert assessment.supported is kept
+    assert assessment.unsupported_reason is (not kept)

@@ -301,6 +301,22 @@ def _part_contradiction(part: str, evidence_sentences: list[str], all_sentences:
     return ""
 
 
+# "The pilot was delayed because the supplier went bankrupt" shares most of its words with "the
+# pilot was delayed because permits were not issued", so word overlap scores it as supported. A
+# stated reason is the claim's point: it must itself appear in the evidence.
+_REASON_RE = re.compile(r"\b(?:because(?:\s+of)?|due\s+to|owing\s+to|as\s+a\s+result\s+of|caused\s+by|thanks\s+to)\s+", re.I)
+
+
+def _reason_supported(claim: str, evidence_text: str) -> bool:
+    """Whether at least half the content words of the claim's stated reason appear in the evidence."""
+    parts = _REASON_RE.split(_CITATION_MARKER_RE.sub(" ", _MARKDOWN_LINK_RE.sub(" ", claim)), maxsplit=1)
+    reason = {_stem(word) for word in _content_tokens(parts[1])} if len(parts) == 2 else set()
+    if not reason:
+        return True
+    evidence = {_stem(word) for word in _content_tokens(evidence_text)}
+    return len(reason & evidence) / len(reason) >= 0.5
+
+
 def _sentences(text: str) -> list[str]:
     return [item for item in _SENTENCE_RE.split(_CITATION_MARKER_RE.sub(" ", text)) if item.strip()]
 
@@ -348,6 +364,10 @@ class ClaimAssessment(BaseModel):
     supported: bool = False
     high_risk: bool = False
     contradiction: Literal["", "numeric", "negation", "opposite"] = ""
+    # The evidence that states the opposite, so a reader can see why the claim was blocked.
+    contradiction_evidence_id: str = ""
+    # The claim gives a reason ("because ...") that no qualifying evidence states.
+    unsupported_reason: bool = False
     citation_urls: list[str] = Field(default_factory=list)
     invalid_citation_urls: list[str] = Field(default_factory=list)
 
@@ -459,12 +479,18 @@ def _assess_claim(
     # Any qualifying evidence that states the opposite blocks the claim, even
     # if another item appears to support it.
     all_sentences = [sentence for item in evidence for sentence in _sentences(item.text)]
-    contradiction = next(
-        (found for item, score in scored if score >= threshold
-         for found in [_contradiction(claim, item.text, all_sentences)] if found),
-        "",
+    contradiction, contradiction_evidence_id = next(
+        (
+            (found, item.evidence_id)
+            for item, score in scored
+            if score >= threshold
+            for found in [_contradiction(claim, item.text, all_sentences)]
+            if found
+        ),
+        ("", ""),
     )
-    supported = best_score >= threshold and not claim_invalid and not contradiction
+    unsupported_reason = not any(_reason_supported(claim, item.text) for item, score in scored if score >= threshold)
+    supported = best_score >= threshold and not claim_invalid and not contradiction and not unsupported_reason
     return ClaimAssessment(
         claim_index=index,
         claim=claim,
@@ -474,6 +500,8 @@ def _assess_claim(
         supported=supported,
         high_risk=high_risk,
         contradiction=contradiction,
+        contradiction_evidence_id=contradiction_evidence_id,
+        unsupported_reason=unsupported_reason and best_score >= threshold,
         citation_urls=claim_urls,
         invalid_citation_urls=claim_invalid,
     )
