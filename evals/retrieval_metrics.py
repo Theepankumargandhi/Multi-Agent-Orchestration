@@ -36,20 +36,6 @@ class RetrievalReport(BaseModel):
     cases: list[RetrievalCaseScore]
 
 
-def reciprocal_rank_fusion(rankings: list[list[str]], rank_constant: int = 60) -> list[str]:
-    """Fuse lexical/vector/graph rankings without requiring comparable raw scores."""
-    scores: defaultdict[str, float] = defaultdict(float)
-    first_seen: dict[str, int] = {}
-    seen_index = 0
-    for ranking in rankings:
-        for rank, document_id in enumerate(ranking, start=1):
-            scores[document_id] += 1.0 / (rank_constant + rank)
-            if document_id not in first_seen:
-                first_seen[document_id] = seen_index
-                seen_index += 1
-    return sorted(scores, key=lambda item: (-scores[item], first_seen[item]))
-
-
 def _score_case(case: RetrievalCase, ranked_ids: list[str], k: int) -> RetrievalCaseScore:
     top = ranked_ids[:k]
     relevant = case.relevant_ids

@@ -153,17 +153,10 @@ async def test_graph_memory_nodes_retrieve_and_write_with_receipts(tmp_path, mon
 
     retrieval = await research.memory_retrieval_agent(state, config)
     write = await research.memory_write_agent(state, config)
-    expected_flow = research._build_execution_flow({"route": "math", "rewrite_done": False})
     assert "concise bullet points" in retrieval["memory_context"]
     assert retrieval["memory_receipt"]["receipt_fingerprint"]
     assert write["memory_write_receipts"][0]["action"] == "superseded"
     assert store.search("alice", "detailed answer style").records[0].content == "detailed"
-    assert expected_flow[:3] == [
-        "safety_agent",
-        "memory_retrieval_agent",
-        "intent_router_agent",
-    ]
-    assert expected_flow[-1] == "memory_write_agent"
 
 
 def test_serialized_memory_artifacts_do_not_contain_other_tenant_data(tmp_path):

@@ -111,24 +111,6 @@ def init_local_knowledge_store(db_path: str = DEFAULT_RAG_DB_PATH) -> None:
         conn.commit()
 
 
-def add_local_document(
-    title: str,
-    content: str,
-    source: str = "local://manual",
-    db_path: str = DEFAULT_RAG_DB_PATH,
-) -> None:
-    """Add one document into the local SQLite knowledge store."""
-    if not title.strip() or not content.strip():
-        raise ValueError("Both title and content are required.")
-    init_local_knowledge_store(db_path)
-    with _connect(db_path) as conn:
-        conn.execute(
-            "INSERT INTO docs (title, content, source) VALUES (?, ?, ?)",
-            (title.strip(), content.strip(), source.strip() or "local://manual"),
-        )
-        conn.commit()
-
-
 def _score_doc(query_tokens: List[str], title: str, content: str, source: str) -> int:
     haystack_title = title.lower()
     haystack_content = content.lower()

@@ -5,7 +5,6 @@ import networkx as nx
 
 from agent.graph_rag import search_graph_knowledge
 
-_ENTITY_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{1,}")
 _SOURCE_EQ_RE = re.compile(r"source=([^,\)\s]+)")
 _SOURCE_PAREN_RE = re.compile(r"\(.*?source=([^\)\s]+).*?\)")
 _RELATION_RE = re.compile(
@@ -15,38 +14,6 @@ _RELATION_RE = re.compile(
     r"(?P<object>[^.;]+)",
     flags=re.IGNORECASE,
 )
-_STOPWORDS = {
-    "the",
-    "and",
-    "for",
-    "with",
-    "that",
-    "this",
-    "from",
-    "into",
-    "while",
-    "where",
-    "what",
-    "when",
-    "who",
-    "why",
-    "how",
-    "about",
-    "using",
-    "used",
-    "agent",
-    "agents",
-    "source",
-    "page",
-    "score",
-    "fused",
-    "vector",
-    "local",
-    "knowledge",
-    "retrieval",
-}
-
-
 def _parse_rag_lines(rag_notes: str) -> list[dict[str, str]]:
     records: list[dict[str, str]] = []
     for raw in (rag_notes or "").splitlines():
@@ -66,22 +33,6 @@ def _parse_rag_lines(rag_notes: str) -> list[dict[str, str]]:
             continue
         records.append({"source": source, "snippet": snippet})
     return records
-
-
-def _extract_entities(text: str) -> list[str]:
-    entities: list[str] = []
-    seen: set[str] = set()
-    for token in _ENTITY_TOKEN_RE.findall((text or "").lower()):
-        if len(token) < 3:
-            continue
-        if token in _STOPWORDS:
-            continue
-        if token.isdigit():
-            continue
-        if token not in seen:
-            seen.add(token)
-            entities.append(token)
-    return entities
 
 
 def _normalize_entity(value: str) -> str:

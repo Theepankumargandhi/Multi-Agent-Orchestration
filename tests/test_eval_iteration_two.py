@@ -4,7 +4,7 @@ import pytest
 
 from evals.build_seed_dataset import build_cases
 from evals.calibration import JudgeDecision, PairwiseCase, calibrate_pairwise_judge
-from evals.retrieval_metrics import RetrievalCase, evaluate_rankings, reciprocal_rank_fusion
+from evals.retrieval_metrics import RetrievalCase, evaluate_rankings
 from evals.review_dataset import export_review_sheet, import_review_sheet
 
 
@@ -47,7 +47,7 @@ async def test_pairwise_calibration_checks_accuracy_and_position_bias():
     assert report.high_confidence_error_rate == 0.0
 
 
-def test_retrieval_metrics_and_reciprocal_rank_fusion():
+def test_retrieval_metrics():
     cases = [
         RetrievalCase(id="q1", query="alpha", relevant_ids={"d1"}, tags=["easy"]),
         RetrievalCase(id="q2", query="beta", relevant_ids={"d2", "d3"}, tags=["multi-hop"]),
@@ -58,7 +58,6 @@ def test_retrieval_metrics_and_reciprocal_rank_fusion():
     assert report.recall_at_k == 0.75
     assert report.mrr == 0.75
     assert set(report.slices) == {"easy", "multi-hop"}
-    assert reciprocal_rank_fusion([["a", "b"], ["b", "c"]])[0] == "b"
 
 
 def test_human_review_round_trip_preserves_audit_metadata(tmp_path: Path):
