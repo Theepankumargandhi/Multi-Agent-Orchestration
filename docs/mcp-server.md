@@ -26,22 +26,25 @@ it needs no API key, and checking calls no model: it is the app's deterministic 
 - **Support:** the claim's words and phrasing overlap a retrieved passage.
 - **Contradiction:** a passage about the same subject states a different number, the negation, or
   an opposite word (rose/fell, enabled/disabled). Figures computed from two stated numbers
-  ("up 0.48 million" from 4.82 and 4.34) are not contradictions.
+  ("up 0.36 million" from 2.61 and 2.25) are not contradictions.
 - **Stated reasons:** a "because ..." or "due to ..." must itself be in the evidence.
 
-Example, against the answer evaluation's fictional annual report:
+Example: a three-page fictional report (`Harbourline_Annual_Report_2025.pdf`) added with
+`add_document`, then this answer checked. Real output, shortened:
 
 ```text
-check_answer("Revenue was 4.82 million euro in 2025, up 0.48 million euro from 2024.
-              The Clifden site was offline for 12 days after an inverter failure.
-              The battery storage pilot was delayed because the supplier went bankrupt.
-              Tidewater paid 212,000 euro in member dividends.")
+check_answer("Fare income was 2.61 million euro in 2025, up 0.36 million euro from 2024.
+              The Kilbeg route was suspended for 11 days after a storm damaged the pier.
+              The second electric ferry was delayed because the cooperative ran out of money.
+              Members received 94,000 euro in dividends.")
 
 verdict: partly_supported (2/4 supported)
-  supported     Revenue was 4.82 million euro in 2025, up 0.48 ...   report.pdf p.3
-  contradicted  ... offline for 12 days ...                          report.pdf p.4 says 9 days
-  unsupported   ... because the supplier went bankrupt               report.pdf p.4 gives the real reason
-  supported     Tidewater paid 212,000 euro in member dividends.     report.pdf p.3
+  supported     Fare income was 2.61 million euro in 2025, up 0.36 ...   p.2 (2.61 vs 2.25)
+  contradicted  ... suspended for 11 days ...                            p.3 says 6 days
+  unsupported   ... because the cooperative ran out of money             p.3 gives the real reason
+  supported     Members received 94,000 euro in dividends.               p.2
+verified_answer: Fare income was 2.61 million euro in 2025, up 0.36 million euro from 2024.
+                 Members received 94,000 euro in dividends.
 ```
 
 ## Connect a client
