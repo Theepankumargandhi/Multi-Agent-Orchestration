@@ -149,6 +149,30 @@ async def test_deterministic_router_paths(query, expected):
     assert result["route"] == expected
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        # The product's name means its own docs, which the model has never seen.
+        ("What happens in CiteRight if the moderation call fails?", "rag"),
+        ("What is the largest file I can upload in CiteRight?", "rag"),
+        ("Which embedding model does CiteRight use?", "rag"),
+        # Hints match whole words or word starts, not letters inside other words.
+        ("How much storage does the iPhone 16 have?", "general"),  # "rag" in storage
+        ("How does leverage work in finance?", "general"),  # "rag" in leverage, "how does"
+        ("How does concurrent programming differ from parallel programming?", "general"),  # current
+        ("Summarise the research on intermittent fasting.", "general"),  # "search" in research
+        ("Summarise the documentation for the upload limits.", "rag"),  # word start still matches
+    ],
+)
+async def test_router_hints_match_words_and_the_product_name(query, expected):
+    result = await intent_router_agent(
+        {"messages": [HumanMessage(content=query)], "query": query},
+        {"configurable": {"model": "offline-eval"}},
+    )
+    assert result["route"] == expected
+
+
 @pytest.mark.parametrize(
     "query",
     ["latest AI news in 2025", "python 3.12 vs 3.13", "2025-10-24 release notes",

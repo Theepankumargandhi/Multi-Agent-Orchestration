@@ -501,8 +501,10 @@ def _looks_like_relation_query(query: str) -> bool:
 
 
 def _has_any_phrase(text: str, phrases: list[str]) -> bool:
+    """Whether a phrase starts at a word start: "document" matches "documents", but "rag"
+    does not match "storage" and "search" does not match "research"."""
     t = (text or "").lower()
-    return any(p in t for p in phrases)
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(p)}", t) for p in phrases)
 
 
 def _looks_like_greeting(query: str) -> bool:
@@ -816,7 +818,9 @@ async def _llm_route_classify(query: str, config: RunnableConfig) -> tuple[str, 
         "- rewrite: vague but inferable and can be rewritten (e.g., 'news update').\n"
         "- math: arithmetic/calculation/equation solving.\n"
         "- web: latest/current/news/search intent from the web.\n"
-        "- rag: questions about this project's own documents, codebase or uploaded files.\n"
+        "- rag: questions about this project's own documents, codebase or uploaded files. "
+        "This project is CiteRight, so questions about CiteRight or about this assistant's own "
+        "features, settings and limits are rag.\n"
         "- kg: how components of this project's own documents relate to each other.\n"
         "- hybrid: needs both web and local/project context.\n"
         "- general: regular non-time-sensitive Q&A/chat, including world knowledge.\n"
@@ -1090,6 +1094,8 @@ async def intent_router_agent(state: AgentState, config: RunnableConfig):
     ]
     web_hints = fresh_hints + ["web", "online", "search"]
     rag_hints = [
+        # The product's own name: its features and limits are in the indexed project docs.
+        "citeright",
         "this project", "this repo", "repository", "codebase", "source code",
         "service endpoint", "streamlit", "fastapi", "langgraph",
         "agent-service-toolkit", "local database", "uploaded", "document", "pdf", "rag",
