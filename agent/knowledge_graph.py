@@ -14,6 +14,8 @@ _RELATION_RE = re.compile(
     r"(?P<object>[^.;]+)",
     flags=re.IGNORECASE,
 )
+
+
 def _parse_rag_lines(rag_notes: str) -> list[dict[str, str]]:
     records: list[dict[str, str]] = []
     for raw in (rag_notes or "").splitlines():

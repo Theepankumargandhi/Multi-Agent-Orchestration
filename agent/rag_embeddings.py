@@ -5,6 +5,8 @@ import os
 # "openai" uses OPENAI_API_KEY; "local" runs all-MiniLM-L6-v2 on this machine
 # through the ONNX runtime bundled with ChromaDB, with no key or per-call cost.
 RAG_EMBEDDING_BACKEND = os.getenv("RAG_EMBEDDING_BACKEND", "openai").strip().lower()
+
+
 class LocalMiniLMEmbeddings:
     """LangChain-compatible wrapper around ChromaDB's ONNX MiniLM (384 dimensions)."""
 
