@@ -88,8 +88,8 @@ python scripts/ingestion/ingest_local_rag_pdfs.py --pdf-dir path/to/pdfs   # PDF
 python scripts/ingestion/ingest_repo_docs.py notes/ more-notes.md          # Markdown
 ```
 
-With `RAG_EMBEDDING_BACKEND=local` (the default in `.env.example`), embeddings run on your machine
-for free.
+Embeddings run on your machine for free by default (`RAG_EMBEDDING_BACKEND=local`), so no OpenAI
+key is needed.
 
 ### Docker
 
@@ -126,7 +126,7 @@ deletes accounts, chats and uploads.
 | `EVIDENCE_QUALITY_ENABLED` | `false` | Drop duplicate, stale, injected or conflicting web evidence; web answers then need 2+ independent sources. |
 | `GRAPH_WEB_HITL_ENABLED` | `true` | Ask before each web search. |
 | `TAVILY_API_KEY` | – | Search with [Tavily](https://tavily.com) (free tier: 1,000 searches a month) instead of the free DuckDuckGo-library backends, which often return nothing or only news. Without it, or if Tavily fails, the free backends are used. |
-| `RAG_EMBEDDING_BACKEND` | `local` | `local` (free) or `openai`. |
+| `RAG_EMBEDDING_BACKEND` | `local` | `local` (free, on your machine) or `openai`. Each has its own index; an index built with `openai` needs it set to stay visible. |
 | `AGENT_MEMORY_ENABLED` | `false` | Opt-in long-term memory per user. |
 | `MAX_UPLOAD_BYTES` | `10485760` | Largest file accepted by **Upload a document** (other requests keep `MAX_REQUEST_BYTES`). |
 | `DEMO_MODE` | `false` | Public-demo limits: `DEMO_QUESTIONS_PER_HOUR` per account (15), `DEMO_QUESTIONS_PER_DAY` for everyone (300), `DEMO_MAX_DOCUMENTS` per account (3). |

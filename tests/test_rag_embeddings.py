@@ -47,3 +47,14 @@ def test_unknown_backend_is_rejected(monkeypatch):
     monkeypatch.setattr(rag_embeddings, "RAG_EMBEDDING_BACKEND", "nope")
     with pytest.raises(RuntimeError, match="'openai' or 'local'"):
         rag_embeddings.build_embeddings("text-embedding-3-small")
+
+
+def test_default_backend_is_local_so_a_groq_only_setup_can_index(monkeypatch):
+    import importlib
+
+    monkeypatch.delenv("RAG_EMBEDDING_BACKEND", raising=False)
+    try:
+        assert importlib.reload(rag_embeddings).RAG_EMBEDDING_BACKEND == "local"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(rag_embeddings)

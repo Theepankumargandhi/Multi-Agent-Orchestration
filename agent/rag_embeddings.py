@@ -2,9 +2,10 @@
 
 import os
 
-# "openai" uses OPENAI_API_KEY; "local" runs all-MiniLM-L6-v2 on this machine
-# through the ONNX runtime bundled with ChromaDB, with no key or per-call cost.
-RAG_EMBEDDING_BACKEND = os.getenv("RAG_EMBEDDING_BACKEND", "openai").strip().lower()
+# "local" (the default) runs all-MiniLM-L6-v2 on this machine
+# through the ONNX runtime bundled with ChromaDB, with no key or per-call cost;
+# "openai" uses OPENAI_API_KEY.
+RAG_EMBEDDING_BACKEND = os.getenv("RAG_EMBEDDING_BACKEND", "local").strip().lower()
 
 
 class LocalMiniLMEmbeddings:
