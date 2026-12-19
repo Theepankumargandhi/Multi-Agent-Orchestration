@@ -21,11 +21,17 @@ import re
 import tempfile
 from pathlib import Path
 
-from evals.answer_evaluation import OWNER, ROOT, _pdf, build_store, configure_environment
+from evals.answer_evaluation import (
+    HANDBOOK_FIXTURE,
+    OWNER,
+    REPORT_FIXTURE,
+    ROOT,
+    build_store,
+    configure_environment,
+)
 
 UPLOADS = ROOT / "evals" / "datasets" / "retrieval_uploads.jsonl"
 PROJECT_DOCS = ROOT / "evals" / "datasets" / "retrieval_repo_docs.jsonl"
-HANDBOOK_FIXTURE = ROOT / "evals" / "fixtures" / "upload_retrieval" / "halden_it_handbook.json"
 _PASSAGE_RE = re.compile(r"^- source=(?P<source>.+?), page=(?P<page>\d+)", re.M)
 
 
@@ -76,11 +82,9 @@ def main() -> int:
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="citeright-upload-eval-", ignore_cleanup_errors=True) as store_dir:
         configure_environment(Path(store_dir))
-        build_store()  # the project docs and the Tidewater report
+        build_store((REPORT_FIXTURE, HANDBOOK_FIXTURE))
         from agent import local_rag
 
-        handbook = json.loads(HANDBOOK_FIXTURE.read_text(encoding="utf-8"))
-        local_rag.ingest_upload(OWNER, handbook["file_name"], _pdf(handbook["pages"]))
         agent = importlib.import_module("agent.research_assistant")
         result = evaluate(args.limit or agent.RAG_PASSAGES, args.limit_with_uploads or agent.RAG_PASSAGES_WITH_UPLOADS)
         print(json.dumps(result, indent=2))

@@ -63,6 +63,13 @@ the reason's content words must appear in evidence that supports the claim; othe
 unsupported (`unsupported_reason`). A reason paraphrased with entirely different words is also
 rejected.
 
+**Negation.** A negated word states its opposite, so "revenue did not fall" agrees with "revenue rose"
+and "revenue did not rise" contradicts it. Before this, the first was removed and the second
+released, which mattered most when a user's question assumed something false and the answer
+corrected it. "Not kept for 7 days" agrees with "kept for 35 days", "not allowed without approval"
+with "needs approval", and "failed to restore" means "did not restore". A year the claim names may
+come from elsewhere on the same page.
+
 A contradicted claim is never released: it blocks a pass regardless of coverage, and repair removes
 it. Citation markers and retrieval scores (`page=22`, `bm25=6.6`) are ignored as facts.
 
@@ -76,7 +83,17 @@ Measured on authored and real data (Groq `openai/gpt-oss-120b` answers over this
 | 69 claims from real answers (used while tuning) | not measured | 0 false contradictions |
 | 44 claims from fresh real answers (not used for tuning) | not measured | 1 false contradiction |
 
-Limits: before/after is deliberately not checked, because "A before B" also reads as "B after A".
+Negation rules, on correct corrections ("it did not fall, it rose") and false claims about fictional
+reports. No model is involved:
+
+| Set | Judged correctly before | After |
+|---|---|---|
+| 24 held-out claims, not used to tune the rules | 14 | 23 |
+| 200 claims from real answers | 0 false contradictions | 0 false contradictions |
+
+Limits: an opposite is only found when the claim shares at least half its content words with the
+evidence sentence ("the co-op had a net loss" is too far from "the net surplus for the year").
+Before/after is deliberately not checked, because "A before B" also reads as "B after A".
 Paraphrased opposites outside the word lists, unit conversions and implicit negation are not
 detected. This is a deterministic heuristic, not entailment.
 

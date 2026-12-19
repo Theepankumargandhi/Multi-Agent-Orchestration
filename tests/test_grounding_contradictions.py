@@ -201,3 +201,46 @@ def test_a_stated_reason_must_itself_be_in_the_evidence(claim, kept):
     assessment = _claim(claim, PILOT)
     assert assessment.supported is kept
     assert assessment.unsupported_reason is (not kept)
+
+
+@pytest.mark.parametrize(
+    ("claim", "evidence", "kept"),
+    [
+        # A correction agrees with the evidence; its opposite does not.
+        ("Revenue did not fall in 2025.", "Revenue was 4.82 million euro in 2025, up 11 percent.", True),
+        ("Revenue did not rise in 2025.", "Revenue was 4.82 million euro in 2025, up 11 percent.", False),
+        ("Grid curtailment did not drop in 2025.", "Grid curtailment rose to 7 percent in 2025.", True),
+        ("Grid curtailment dipped in 2025.", "Grid curtailment rose to 7 percent in 2025.", False),
+        ("Tidewater had a net loss of 610,000 euro.", "The net surplus for the year was 610,000 euro.", False),
+        ("Tidewater had no net loss in the year.", "The net surplus for the year was 610,000 euro.", True),
+        ("Revenue did not really fall in 2025.", "Revenue was 4.82 million euro in 2025, up 11 percent.", True),
+        # "up to" is a limit, not a rise.
+        ("Uploads fell to 10 MB.", "Uploads can be up to 10 MB.", True),
+        # Denying a value the evidence does not state.
+        ("Backups are not kept for 7 days.", "Backups are kept for 35 days.", True),
+        ("Backups are not kept for 35 days.", "Backups are kept for 35 days.", False),
+        ("Files above 5 MB are not accepted.", "Files above 10 MB are not accepted.", False),
+        ("Files are not stored in Germany; they are stored in Oslo.", "Files are stored in Oslo.", True),
+        ("Files are not stored in Oslo; they are stored in Germany.", "Files are stored in Oslo.", False),
+        ("Files are not stored in Oslo on weekends.", "Files are stored in Oslo.", False),
+        # Double negatives, "failed to" and "not only".
+        ("Web searches are not allowed without approval.", "Web searches need approval before they run.", True),
+        ("The drill failed to restore the booking system.", "The drill restored the booking system.", False),
+        ("Logging is not only enabled but encrypted.", "Logging is enabled and encrypted.", True),
+    ],
+)
+def test_negation_is_read_together_with_what_it_negates(claim, evidence, kept):
+    assessment = _claim(claim, evidence)
+    assert not assessment.contradiction if kept else not assessment.supported
+
+
+def test_a_claim_may_name_the_year_its_page_is_about():
+    page = "Finances. Revenue was 4.82 million euro in 2025. The net surplus for the year was 610,000 euro."
+    assert _claim("The net surplus was 610,000 euro in 2025.", page).supported
+    assert _claim("The net surplus was 610,000 euro in 2023.", page).contradiction == "numeric"
+
+
+def test_a_false_event_is_caught_when_its_reason_is_in_the_evidence():
+    page = "Revenue was 4.82 million euro in 2025, up 11 percent. Grid curtailment rose and is the main risk to revenue."
+    assessment = _claim("The dip in Tidewater's revenue in 2025 was linked to grid curtailment.", page)
+    assert assessment.contradiction == "opposite"
