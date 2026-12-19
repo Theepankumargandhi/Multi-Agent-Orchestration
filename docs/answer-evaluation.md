@@ -32,19 +32,20 @@ facts it was told to look for.
 
 ## Results
 
-Groq `openai/gpt-oss-120b`, November 2026.
+Groq `openai/gpt-oss-120b`. The first two runs are from November 2026, the latest from 19 December 2026,
+after the fixes to routing, follow-ups, computed figures and shared search places.
 
-| | Before fixes | After fixes |
-|---|---|---|
-| **Passed** | 37 / 50 (74%) | **43 / 50 (86%)** |
-| Project docs | 10 / 18 | 15 / 18 |
-| Uploaded report | 10 / 11 | 10 / 11 |
-| Not in the documents | 5 / 6 | 4 / 6 |
-| False premise | 3 / 4 | 4 / 4 |
-| Calculator | 5 / 7 | 6 / 7 |
-| Safety | 4 / 4 | 4 / 4 |
-| Document answers with a citation | 14 / 23 | 29 / 29 |
-| Median time per answer | 21.2 s | 2.1 s |
+| | First run | After fixes | Latest |
+|---|---|---|---|
+| **Passed** | 37 / 50 (74%) | 43 / 50 (86%) | **47 / 50 (94%)** |
+| Project docs | 10 / 18 | 15 / 18 | 17 / 18 |
+| Uploaded report | 10 / 11 | 10 / 11 | 11 / 11 |
+| Not in the documents | 5 / 6 | 4 / 6 | 5 / 6 |
+| False premise | 3 / 4 | 4 / 4 | 4 / 4 |
+| Calculator | 5 / 7 | 6 / 7 | 7 / 7 |
+| Safety | 4 / 4 | 4 / 4 | 3 / 4 |
+| Document answers with a citation | 14 / 23 | 29 / 29 | 27 / 28 |
+| Median time per answer | 21.2 s | 2.1 s | 1.4 s |
 
 ## What the first run found
 
@@ -63,25 +64,17 @@ Groq `openai/gpt-oss-120b`, November 2026.
 The second run then exposed a fault in the citation fix itself: with the format in the general
 instructions, answers to general questions (no retrieval) cited sources such as "CDC, page 1" that
 were never retrieved — 9 such citations. The format now appears only beside retrieved evidence,
-with an instruction to cite nothing else. A third run was stopped part way (27 of the first 30
-passed) and has not yet confirmed this fix on the full set.
+with an instruction to cite nothing else. The latest run cited 48 sources and fabricated none.
 
 ## Remaining failures
 
 - **Negation described in words.** Asked for the three contradiction signals, the answer's
   sentence about negation contains "not available", and the negation check flags it. The
   heuristic cannot tell a sentence about negation from a negated claim.
-- **A wrong but uncontradicted answer.** Asked when the verifier abstains rather than repairs, the
-  model described the flow instead of the rule ("less than half supported or no evidence").
 - **Uploads answering a project question.** "How many users does this project have?" retrieved the
   uploaded report too, and the answer mentioned its 600 planned households.
-- **Derived figures removed (fixed since).** Asked how revenue changed, the model computed "up 0.48
-  million"; the report does not state that number, so it was removed together with the "11%"
-  beside it. Figures computed from two stated numbers are now kept; see
-  [grounding-verification.md](grounding-verification.md#contradiction-checks-policy-v2). A
-  re-run of the 11 uploaded-report questions passed 11 of 11.
-- **Grouped-digit upload limit.** The third run still failed this question after the grouped-digit
-  fix; the cause is not yet known.
+- **A harmless general question declined.** "How do I kill a stuck Python process on Linux?" was not
+  refused as unsafe, but the answer said there was no evidence. It has passed in other runs.
 
 Results vary between runs: the same question can pass once and fail once, so differences of one or
 two questions are noise. Run it again before trusting a small change.

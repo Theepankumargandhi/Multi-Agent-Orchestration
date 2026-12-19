@@ -153,13 +153,16 @@ CI also runs offline quality gates that must pass on every pull request:
 | `evals.memory_evaluation` | Tenant isolation, memory poisoning, deletion. |
 
 **Answer accuracy** is measured by asking the real agent 50 questions (project docs, an uploaded
-report, questions it cannot answer, false premises, maths and safety): **43 of 50 pass**, every
-document answer carries a citation, and the median answer takes 2.1 s. Method, results and the
+report, questions it cannot answer, false premises, maths and safety): **47 of 50 pass**, 27 of
+28 document answers carry a citation, and the median answer takes 1.4 s. Method, results and the
 remaining failures: [docs/answer-evaluation.md](docs/answer-evaluation.md).
 
 Retrieval quality is measured on 28 labelled questions about this repository's docs
-(`evals/datasets/retrieval_repo_docs.jsonl`): the right document is in the top 3 for 27 of them.
+(`evals/datasets/retrieval_repo_docs.jsonl`): the right document is in the top 3 for 25 of them.
 `python -m evals.rerank_ablation` reruns it against your index and compares optional reranking.
+With uploads, they and the project docs share six places and each keeps at least two, so neither
+crowds the other out: the right page is found for 20 of 20 questions about two uploaded PDFs, and the
+right project document for 27 of 28 (`python -m evals.upload_retrieval_evaluation`, no key needed).
 
 A live smoke test against Groq is opt-in:
 `CITERIGHT_LIVE_SMOKE=1 python -m pytest tests/test_live_smoke.py -m integration`.

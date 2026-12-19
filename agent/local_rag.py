@@ -863,13 +863,36 @@ def _vector_candidates(store, where, query: str, k: int) -> List[Tuple[Any, floa
         return [(doc, 1.0 / (1.0 + max(0.0, float(score)))) for doc, score in pairs]
 
 
-def _search_chroma_hybrid_knowledge(query: str, limit: int = 3, owner: str | None = None) -> str | None:
+def _keep_places(candidates: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
+    """The best ``limit`` candidates, with at least a third of the places for each collection.
+
+    In one shared list a long upload pushed the project docs out of the results, and the docs
+    pushed out pages of a short upload (python -m evals.upload_retrieval_evaluation).
+    """
+    collections = {c["collection"] for c in candidates}
+    if len(collections) < 2 or limit < len(collections):
+        return candidates[:limit]
+    places = max(1, limit // 3)
+    kept: set[int] = set()
+    for collection in collections:
+        kept.update([c["doc_idx"] for c in candidates if c["collection"] == collection][:places])
+    for candidate in candidates:
+        if len(kept) >= limit:
+            break
+        kept.add(candidate["doc_idx"])
+    return [c for c in candidates if c["doc_idx"] in kept]
+
+
+def _search_chroma_hybrid_knowledge(
+    query: str, limit: int = 3, owner: str | None = None, limit_with_uploads: int | None = None
+) -> str | None:
     """
     Hybrid local retrieval over the shared docs and, with an owner, that user's uploads:
     1) Chroma vector search candidates
     2) BM25 lexical ranking over Chroma corpus documents
-    3) Reciprocal Rank Fusion (RRF)
+    3) Reciprocal Rank Fusion (RRF), over everything and over each collection by itself
     4) Optional LLM reranker (RAG_ENABLE_LLM_RERANKER; otherwise the fused order)
+    5) Places kept for both collections, when the owner has uploads
     """
     if not USE_CHROMA_RAG:
         return None
@@ -884,88 +907,99 @@ def _search_chroma_hybrid_knowledge(query: str, limit: int = 3, owner: str | Non
         return None
 
     # Fetch the corpus to run lexical BM25 over the same chunks the vector search sees
-    ids: List[str] = []
     docs: List[str] = []
     metas: List[Dict[str, Any]] = []
+    collections: List[Tuple[Any, Dict[str, Any] | None, int, int]] = []  # store, filter, first and end index
     for store, where in stores:
         try:
             payload = store.get(where=where) if where else store.get()
         except Exception as e:
             return f"ChromaDB corpus fetch failed: {e}"
-        ids.extend(payload.get("ids") or [])
-        docs.extend(payload.get("documents") or [])
-        metas.extend(payload.get("metadatas") or [])
-    ids, docs, metas = ids[:RAG_BM25_MAX_CORPUS], docs[:RAG_BM25_MAX_CORPUS], metas[:RAG_BM25_MAX_CORPUS]
-    if not ids or not docs:
+        start = len(docs)
+        texts = (payload.get("documents") or [])[: RAG_BM25_MAX_CORPUS - start]
+        found = (payload.get("metadatas") or [])[: len(texts)]
+        docs.extend(texts)
+        metas.extend(found + [{}] * (len(texts) - len(found)))
+        if texts:
+            collections.append((store, where, start, len(docs)))
+    if not docs:
         return (
             "No documents found yet. Upload a file in the app, or ingest the repository docs with "
             "`python scripts/ingestion/ingest_repo_docs.py` or PDFs with "
             "`python scripts/ingestion/ingest_local_rag_pdfs.py --pdf-dir rag_docs`."
         )
+    if len(collections) > 1 and limit_with_uploads:
+        limit = limit_with_uploads
+    limit = max(1, limit)
 
-    vector_pairs: List[Tuple[Any, float]] = []
-    for store, where in stores:
-        try:
-            vector_pairs.extend(_vector_candidates(store, where, clean_query, max(limit, RAG_VECTOR_TOP_K)))
-        except Exception as e:
-            return f"ChromaDB retrieval failed: {e}"
-    vector_pairs.sort(key=lambda pair: -float(pair[1]))
-    if not vector_pairs:
-        return "No local knowledge hits in ChromaDB."
-
-    # Normalize vector ranking by mapping docs to corpus indices
     def _doc_key(page_content: str, metadata: Dict[str, Any]) -> tuple[str, str, str]:
         source = str((metadata or {}).get("source", ""))
         page = str((metadata or {}).get("page", ""))
         snippet = (page_content or "").strip()
         return source, page, snippet[:200]
 
-    corpus_keys = [_doc_key(d, metas[i] if i < len(metas) else {}) for i, d in enumerate(docs)]
-    key_to_indices: Dict[tuple[str, str, str], List[int]] = {}
-    for idx, key in enumerate(corpus_keys):
-        key_to_indices.setdefault(key, []).append(idx)
+    def _fuse(vector_ranked: List[Tuple[int, float]], start: int, end: int) -> List[Tuple[int, Dict[str, float]]]:
+        lexical = _bm25_rank_documents(clean_query, docs[start:end], top_k=max(limit, RAG_BM25_TOP_K))
+        fused = _rrf_fuse_rankings(vector_ranked, [(start + i, score) for i, score in lexical], rrf_k=RAG_RRF_K)
+        return sorted(fused.items(), key=lambda item: item[1]["fused"], reverse=True)
 
-    vector_ranked: List[Tuple[int, float]] = []
-    for doc, score in vector_pairs:
-        content = getattr(doc, "page_content", "") or ""
-        metadata = getattr(doc, "metadata", {}) or {}
-        key = _doc_key(content, metadata)
-        idx_list = key_to_indices.get(key, [])
-        if not idx_list:
-            continue
-        # use first match and pop to reduce duplicate mapping collisions
-        corpus_idx = idx_list.pop(0)
-        vector_ranked.append((corpus_idx, float(score)))
+    vector_hits: List[Tuple[int, float]] = []
+    own_rankings: List[List[Tuple[int, Dict[str, float]]]] = []
+    for store, where, start, end in collections:
+        try:
+            pairs = _vector_candidates(store, where, clean_query, max(limit, RAG_VECTOR_TOP_K))
+        except Exception as e:
+            return f"ChromaDB retrieval failed: {e}"
+        pairs.sort(key=lambda pair: -float(pair[1]))
+        # Map the hits to corpus indices
+        key_to_indices: Dict[tuple[str, str, str], List[int]] = {}
+        for idx in range(start, end):
+            key_to_indices.setdefault(_doc_key(docs[idx], metas[idx]), []).append(idx)
+        hits: List[Tuple[int, float]] = []
+        for doc, score in pairs:
+            idx_list = key_to_indices.get(
+                _doc_key(getattr(doc, "page_content", "") or "", getattr(doc, "metadata", {}) or {})
+            )
+            if idx_list:
+                # pop, so two chunks with the same key map to different indices
+                hits.append((idx_list.pop(0), float(score)))
+        vector_hits.extend(hits)
+        own_rankings.append(_fuse(hits, start, end))
+    vector_hits.sort(key=lambda hit: -hit[1])
 
-    bm25_ranked = _bm25_rank_documents(clean_query, docs, top_k=max(limit, RAG_BM25_TOP_K))
-    fused_map = _rrf_fuse_rankings(vector_ranked, bm25_ranked, rrf_k=RAG_RRF_K)
-    if not fused_map:
+    pool_size = max(limit, RAG_RERANK_TOP_K)
+    if len(collections) == 1:
+        pool = own_rankings[0][:pool_size]
+    else:
+        pool = _fuse(vector_hits, 0, len(docs))[:pool_size]
+        pooled = {doc_idx for doc_idx, _ in pool}
+        for ranking in own_rankings:
+            best = ranking[: max(1, limit // 3)]
+            pool.extend(item for item in best if item[0] not in pooled)
+            pooled.update(doc_idx for doc_idx, _ in best)
+    if not pool:
         return "No local knowledge hits in ChromaDB."
-
-    fused_sorted = sorted(fused_map.items(), key=lambda x: x[1]["fused"], reverse=True)
 
     # Build candidate objects for reranking/formatting
     candidates: List[Dict[str, Any]] = []
-    for doc_idx, score_blob in fused_sorted[: max(limit, RAG_RERANK_TOP_K)]:
-        metadata = metas[doc_idx] if doc_idx < len(metas) and isinstance(metas[doc_idx], dict) else {}
-        snippet = _passage_text(docs[doc_idx])
+    for doc_idx, score_blob in pool:
+        metadata = metas[doc_idx] if isinstance(metas[doc_idx], dict) else {}
         candidates.append(
             {
                 "doc_idx": doc_idx,
+                "collection": next(i for i, (_, _, _, end) in enumerate(collections) if doc_idx < end),
                 "source": str(metadata.get("source", "unknown")),
                 "file_name": str(metadata.get("file_name", metadata.get("source", "unknown"))),
                 "page": metadata.get("page", "n/a"),
-                "snippet": snippet,
+                "snippet": _passage_text(docs[doc_idx]),
                 "vector_score": score_blob.get("vector", 0.0),
                 "bm25_score": score_blob.get("bm25", 0.0),
                 "fused_score": score_blob.get("fused", 0.0),
             }
         )
 
-    reranked = _llm_rerank_candidates(clean_query, candidates, top_k=max(1, limit))
-
-    result = format_hybrid_context(reranked[:max(1, limit)])
-    return result
+    reranked = _llm_rerank_candidates(clean_query, candidates, top_k=len(candidates))
+    return format_hybrid_context(_keep_places(reranked, limit))
 
 
 def search_local_knowledge(
@@ -974,9 +1008,11 @@ def search_local_knowledge(
     db_path: str = DEFAULT_RAG_DB_PATH,
     return_meta: bool = False,
     owner: str | None = None,
+    limit_with_uploads: int | None = None,
 ) -> str | tuple[str, Dict[str, Any]]:
     """
     Retrieve local context: the shared docs plus, with an owner, that user's uploads.
+    ``limit_with_uploads`` replaces ``limit`` when the owner has uploads, since both then share the places.
 
     Priority:
     1) ChromaDB semantic retrieval (if USE_CHROMA_RAG=true and available)
@@ -986,7 +1022,7 @@ def search_local_knowledge(
     # The owner is part of the key, so one user's cached results never reach another.
     cache_key = (
         clean_query.lower(),
-        int(limit),
+        f"{int(limit)}/{int(limit_with_uploads or limit)}",
         str(bool(USE_CHROMA_RAG)),
         str(Path(db_path).name),
         owner or "",
@@ -996,7 +1032,9 @@ def search_local_knowledge(
         meta = {"cache_hit": True, "cache_backend": cache_backend or "unknown", "source": "rag_cache"}
         return (cached_value, meta) if return_meta else cached_value
 
-    chroma_result = _search_chroma_hybrid_knowledge(query=clean_query, limit=limit, owner=owner)
+    chroma_result = _search_chroma_hybrid_knowledge(
+        query=clean_query, limit=limit, owner=owner, limit_with_uploads=limit_with_uploads
+    )
     if chroma_result is None:
         chroma_result = _search_chroma_knowledge(query=clean_query, limit=limit)
     if chroma_result is not None:
