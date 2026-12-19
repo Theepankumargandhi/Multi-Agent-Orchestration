@@ -378,16 +378,6 @@ class TokenQueueStreamingHandler(AsyncCallbackHandler):
             await self.queue.put(data)
 
 
-def _is_serializer_compat_error(exc: Exception) -> bool:
-    msg = str(exc)
-    return "SerializerCompat" in msg and "dumps" in msg
-
-
-def _is_checkpointer_signature_compat_error(exc: Exception) -> bool:
-    msg = str(exc)
-    return "new_versions" in msg and ("aput(" in msg or ".aput" in msg or "put(" in msg)
-
-
 def _b64url_encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("utf-8").rstrip("=")
 
@@ -648,30 +638,6 @@ def _parse_web_preview_items(web_notes: str, recency_days: int) -> list[dict[str
     ]
 
 
-def _b64url_encode_text(value: str) -> str:
-    raw = (value or "").encode("utf-8")
-    return base64.urlsafe_b64encode(raw).decode("utf-8").rstrip("=")
-
-
-def _build_web_hitl_control_payload(
-    action: str,
-    query: str,
-    recency_days: int = 0,
-    route: str = "web",
-    reason: str = "",
-) -> str:
-    clean_action = (action or "").strip().lower()
-    clean_route = (route or "web").strip().lower()
-    clean_days = max(0, int(recency_days or 0))
-    return (
-        f"WEB_HITL_DECISION?action={clean_action}"
-        f"&route={clean_route}"
-        f"&days={clean_days}"
-        f"&query_b64={_b64url_encode_text(query or '')}"
-        f"&reason_b64={_b64url_encode_text(reason or '')}"
-    )
-
-
 def _parse_plain_hitl_decision_text(text: str) -> tuple[str, str]:
     raw = (text or "").strip()
     lower = raw.lower()
@@ -787,41 +753,6 @@ async def _resolve_native_resume(
     if not interrupts and legacy_pending is None:
         return None
     return {"action": action, "reason": reason}
-
-
-def _maybe_rewrite_hitl_message(
-    app: FastAPI,
-    user_id: str | None,
-    thread_id: str,
-    raw_message: str,
-) -> str:
-    message = (raw_message or "").strip()
-    if not message:
-        return message
-    if "WEB_HITL_DECISION?" in message or "__WEB_HITL__|" in message:
-        return message
-
-    action, reason = _parse_plain_hitl_decision_text(message)
-    if action not in {"approve", "reject"}:
-        return message
-
-    cache = getattr(app.state, "web_hitl_pending_cache", {})
-    cache_key = f"{(user_id or '').strip()}::{thread_id}"
-    pending = cache.get(cache_key) or {}
-    pending_query = str(pending.get("query") or "").strip()
-    if not pending_query:
-        return message
-    pending_route = str(pending.get("route") or "web").strip().lower()
-    if pending_route not in {"web", "hybrid"}:
-        pending_route = "web"
-    pending_days = int(pending.get("recency_days") or 0)
-    return _build_web_hitl_control_payload(
-        action=action,
-        query=pending_query,
-        recency_days=pending_days,
-        route=pending_route,
-        reason=reason,
-    )
 
 
 def _update_hitl_pending_cache(

@@ -38,6 +38,31 @@ same subject (at least half of the claim's content words) and checks three signa
 - **Opposite words:** the claim uses one side of a pair such as rose/fell, passed/failed or
   enabled/disabled while the sentence uses only the other side.
 
+**Computed figures.** A number the evidence does not state is not a contradiction when it is the sum,
+difference, percentage or ratio of two numbers the evidence states about the same subject, and the
+clause says it did that arithmetic. "Ticket sales rose by 30" is kept against "150 tickets were sold,
+up 25 percent from 120"; "rose by 40" is still a contradiction. The guards:
+
+- Sums and differences need a change word (up, rose, fell, total, difference, ...), percentages need
+  "%", "percent" or "percentage points", and ratios need "times".
+- Units stay apart: a percentage comes from two amounts (change or share) or two percentages
+  (percentage points); an amount comes only from amounts. Without this, a percentage could pass as
+  the sum of a percentage and an amount.
+- The result must match at the precision the claim states ("1.25 times" or "about 1.3 times").
+- Years are never operands, so the difference of two years explains no "1".
+
+Replayed against the evidence the agent retrieves for the answer evaluation's revenue question, the
+old checker deleted 3 of 4 correct calculated drafts; the new one keeps all 4 and still deletes all 3
+drafts with a wrong figure. A wrong figure can still pass when it happens to equal some sum or
+difference of two other numbers about the subject; only two-number arithmetic is recognised.
+
+**Stated reasons.** "The pilot was delayed because the supplier went bankrupt" shares most of its
+words with "the pilot was delayed because permits were not issued", so word overlap alone scored it
+as supported. When a claim gives a reason ("because", "due to", "caused by", ...), at least half of
+the reason's content words must appear in evidence that supports the claim; otherwise the claim is
+unsupported (`unsupported_reason`). A reason paraphrased with entirely different words is also
+rejected.
+
 A contradicted claim is never released: it blocks a pass regardless of coverage, and repair removes
 it. Citation markers and retrieval scores (`page=22`, `bm25=6.6`) are ignored as facts.
 

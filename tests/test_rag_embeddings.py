@@ -31,9 +31,8 @@ def test_local_backend_needs_no_openai_key(local_backend):
     assert local_backend == [["a", "b"], ["q"]]
 
 
-def test_local_vectors_use_their_own_collection_and_model_label(local_backend):
+def test_local_vectors_use_their_own_collection(local_backend):
     assert rag_embeddings.collection_name("local_pdf_docs") == "local_pdf_docs_local"
-    assert rag_embeddings.embedding_model_name("text-embedding-3-small") == "all-MiniLM-L6-v2"
 
 
 def test_openai_backend_keeps_existing_collection(monkeypatch):
@@ -48,3 +47,14 @@ def test_unknown_backend_is_rejected(monkeypatch):
     monkeypatch.setattr(rag_embeddings, "RAG_EMBEDDING_BACKEND", "nope")
     with pytest.raises(RuntimeError, match="'openai' or 'local'"):
         rag_embeddings.build_embeddings("text-embedding-3-small")
+
+
+def test_default_backend_is_local_so_a_groq_only_setup_can_index(monkeypatch):
+    import importlib
+
+    monkeypatch.delenv("RAG_EMBEDDING_BACKEND", raising=False)
+    try:
+        assert importlib.reload(rag_embeddings).RAG_EMBEDDING_BACKEND == "local"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(rag_embeddings)

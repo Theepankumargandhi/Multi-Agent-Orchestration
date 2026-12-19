@@ -2,10 +2,10 @@
 
 import os
 
-# "openai" uses OPENAI_API_KEY; "local" runs all-MiniLM-L6-v2 on this machine
-# through the ONNX runtime bundled with ChromaDB, with no key or per-call cost.
-RAG_EMBEDDING_BACKEND = os.getenv("RAG_EMBEDDING_BACKEND", "openai").strip().lower()
-LOCAL_EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+# "local" (the default) runs all-MiniLM-L6-v2 on this machine
+# through the ONNX runtime bundled with ChromaDB, with no key or per-call cost;
+# "openai" uses OPENAI_API_KEY.
+RAG_EMBEDDING_BACKEND = os.getenv("RAG_EMBEDDING_BACKEND", "local").strip().lower()
 
 
 class LocalMiniLMEmbeddings:
@@ -33,10 +33,6 @@ def build_embeddings(openai_model: str):
     if not os.getenv("OPENAI_API_KEY"):
         raise RuntimeError("OPENAI_API_KEY is required to use ChromaDB embedding retrieval.")
     return OpenAIEmbeddings(model=openai_model)
-
-
-def embedding_model_name(openai_model: str) -> str:
-    return LOCAL_EMBEDDING_MODEL if RAG_EMBEDDING_BACKEND == "local" else openai_model
 
 
 def collection_name(base: str) -> str:

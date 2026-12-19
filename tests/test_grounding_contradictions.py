@@ -89,3 +89,115 @@ def test_one_contradiction_blocks_release_even_with_high_coverage():
     assert report.reason == "remove_contradicted_claims"
     repaired = repair_answer(report, evidence)
     assert "uses LangGraph" in repaired and "not built on Python" not in repaired
+
+
+def test_other_figures_about_the_subject_do_not_contradict_a_claim_stated_elsewhere():
+    # Found by the answer evaluation: two pages of one report, each its own evidence item.
+    pages = (
+        "- source=report.pdf, page=2, fused=0.03: Generation. Installed capacity grew from 18.4 MW to 23.1 MW "
+        "during 2025.\n"
+        "- source=report.pdf, page=5, fused=0.03: Outlook for 2026. The cooperative targets 30 MW of installed "
+        "capacity by the end of 2026."
+    )
+    supported = _claim("Tidewater targets 30 MW of installed capacity by the end of 2026.", pages)
+    assert supported.contradiction == "" and supported.supported
+    # A figure no retrieved sentence states is still a contradiction.
+    wrong = _claim("Tidewater targets 45 MW of installed capacity by the end of 2026.", pages)
+    assert wrong.contradiction == "numeric" and not wrong.supported
+
+
+def test_digits_grouped_with_spaces_are_one_number():
+    evidence = "- source=README.md, page=8: | `MAX_UPLOAD_BYTES` | `10485760` | Largest file accepted by Upload a document. |"
+    claim = _claim("The largest file accepted by Upload a document is 10 485 760 bytes.", evidence)
+    assert claim.contradiction == "" and claim.supported
+    from agent.grounding import _numbers
+
+    assert _numbers("10 485 760 bytes, or 2,340 homes") == {"10485760", "2340"}
+    # One plain space between two numbers keeps them apart.
+    assert _numbers("chapter 3 100 pages") == {"3", "100"}
+
+
+def test_repair_drops_citations_left_without_their_sentence():
+    from agent.grounding import GroundingReport
+
+    answer = "Tidewater uses Acme Bank【source=report.pdf, page=1】. 【source=report.pdf, page=4】"
+    report = verify_grounding(route="rag", answer=answer, evidence=evidence_from_state(
+        {"rag_notes": "- source=report.pdf, page=1: Tidewater has 14 staff. Tidewater uses Acme Bank for loans."}))
+    assert isinstance(report, GroundingReport)
+    repaired = repair_answer(report.model_copy(update={"action": "repair"}), [], answer)
+    assert "【" not in repaired.replace("【source=report.pdf, page=1】", "")
+
+
+REVENUE = "Revenue was 4.82 million euro in 2025, up 11 percent from 4.34 million euro in 2024."
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        # 4.82 - 4.34 = 0.48, at the precision the claim states it.
+        "Revenue rose by 0.48 million euro from 2024 to 2025, an increase of 11 percent.",
+        "Revenue was 4.82 million euro in 2025, up about 0.5 million euro on 2024.",
+        # (4.82 - 4.34) / 4.34 = 11.06%.
+        "Revenue grew 11.1% from 4.34 million euro in 2024 to 4.82 million euro in 2025.",
+        # 4.82 + 4.34 = 9.16.
+        "Revenue over 2024 and 2025 totalled 9.16 million euro combined.",
+        # 4.82 / 4.34 = 1.11.
+        "Revenue in 2025 was 1.11 times the 2024 revenue of 4.34 million euro.",
+    ],
+)
+def test_figures_computed_from_the_evidence_are_supported(claim):
+    assessment = _claim(claim, REVENUE)
+    assert assessment.contradiction == ""
+    assert assessment.supported
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        # Wrong arithmetic.
+        "Revenue rose by 0.52 million euro from 2024 to 2025.",
+        "Revenue grew 15% from 4.34 million euro in 2024 to 4.82 million euro in 2025.",
+        # Right result, but the clause does not say it did that arithmetic.
+        "Revenue was 0.48 million euro in 2025.",
+        # A ratio needs "times"; a difference cannot pass as a ratio.
+        "Revenue in 2025 was 0.48 times the 2024 revenue.",
+        # Years are not operands: 2025 - 2024 = 1.
+        "Revenue rose 1 million euro from 2024 to 2025.",
+    ],
+)
+def test_wrong_or_unexplained_figures_are_still_contradictions(claim):
+    assessment = _claim(claim, REVENUE)
+    assert assessment.contradiction == "numeric"
+    assert not assessment.supported
+
+
+def test_operands_come_from_any_retrieved_sentence_about_the_subject():
+    evidence = "Revenue was 4.82 million euro in 2025.\n\nIn 2024, revenue was 4.34 million euro."
+    assessment = _claim("Revenue rose 0.48 million euro between 2024 and 2025.", evidence)
+    assert assessment.supported
+
+
+def test_percentage_points_come_from_two_percentages_not_from_amounts():
+    evidence = "Grid curtailment rose to 7 percent of output in 2025, from 4 percent of output in 2024."
+    assert _claim("Grid curtailment of output rose 3 percentage points from 2024 to 2025.", evidence).supported
+    # 7 + 4 = 11 is not a share of output that was ever stated or implied by a change word here.
+    assert _claim("Grid curtailment was 11 percent of output in 2025.", evidence).contradiction == "numeric"
+
+
+PILOT = "The 2 MWh battery storage pilot was delayed to 2026 because grid connection permits were not issued in time."
+
+
+@pytest.mark.parametrize(
+    ("claim", "kept"),
+    [
+        ("The battery storage pilot was delayed because the supplier went bankrupt.", False),
+        ("The battery storage pilot was delayed due to a shortage of batteries from China.", False),
+        ("The battery storage pilot was delayed because grid connection permits were not issued in time.", True),
+        ("The battery storage pilot was delayed because of late grid permits.", True),
+        ("The battery storage pilot was delayed to 2026.", True),
+    ],
+)
+def test_a_stated_reason_must_itself_be_in_the_evidence(claim, kept):
+    assessment = _claim(claim, PILOT)
+    assert assessment.supported is kept
+    assert assessment.unsupported_reason is (not kept)
