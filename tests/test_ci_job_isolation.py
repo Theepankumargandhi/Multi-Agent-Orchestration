@@ -88,15 +88,24 @@ def test_lint_and_audit_are_not_hidden_behind_execution_jobs(jobs):
     audit = next(step for step in jobs["dependency-audit"]["steps"] if step.get("name") == "Dependency audit")
     assert "pip-audit -r requirements-service.txt" in audit["run"]
     assert "if" not in audit and "||" not in audit["run"]
-    # Keep the existing exceptions; splitting jobs must not add vulnerability waivers.
+    # Only the waivers documented in docs/security/audit-exceptions.md; adding one means
+    # documenting it there and listing it here.
     waivers = [entry.split()[0] for entry in audit["run"].split("--ignore-vuln ")[1:]]
     assert set(waivers) == {
+        # ChromaDB 1.5.9
         "PYSEC-2026-311",
         "CVE-2026-45830",
         "CVE-2026-45831",
         "CVE-2026-45833",
+        # orjson 3.13.0
+        "PYSEC-2026-4403",
+        "PYSEC-2026-4404",
+        "PYSEC-2026-4405",
+        "PYSEC-2026-4406",
     }
-    assert len(waivers) == 4
+    assert len(waivers) == 8
+    exceptions = (Path(__file__).resolve().parents[1] / "docs/security/audit-exceptions.md").read_text(encoding="utf-8")
+    assert all(waiver in exceptions for waiver in waivers)
 
 
 def test_artifact_names_remain_unique_and_with_their_producing_job(jobs):

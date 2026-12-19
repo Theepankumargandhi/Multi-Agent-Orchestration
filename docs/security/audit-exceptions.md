@@ -14,6 +14,31 @@ Status observed on 2026-10-16: **re-review overdue**. The release-readiness scan
 did not renew this risk acceptance or add exceptions. Do not treat a CI pass
 with the existing ignores as an unqualified security clearance.
 
+## orjson 3.13.0 (added 2026-12-18, re-review by 2027-01-18)
+
+The CI audit temporarily ignores `PYSEC-2026-4403`, `PYSEC-2026-4404`, `PYSEC-2026-4405` and
+`PYSEC-2026-4406` for orjson 3.13.0, the latest release; no fixed version exists on PyPI at
+review time.
+
+| ID | Problem |
+|---|---|
+| PYSEC-2026-4403 | hash collisions in `orjson.loads()` can substitute one object key for another |
+| PYSEC-2026-4404 | heap buffer overflow in `orjson.dumps()` for strings followed by numbers |
+| PYSEC-2026-4405 | use-after-free in `orjson.loads()` on a released memoryview |
+| PYSEC-2026-4406 | heap buffer overflow in `orjson.dumps()` when closing nested arrays |
+
+CiteRight does not import orjson. It arrives through ChromaDB, LangSmith, `langgraph-sdk` and
+`langgraph-checkpoint-postgres`. In the installed versions, ChromaDB uses it only in its HTTP
+client and server, which this project never starts (Chroma runs embedded, see below), and
+LangSmith uses it to send traces, which is off unless `LANGSMITH_TRACING=true`. With tracing on,
+user text is serialised by `orjson.dumps()`, so keep tracing off on any deployment that accepts
+untrusted input until a fixed orjson is installed. The default SQLite checkpointer does not use
+orjson.
+
+Remove these four ignores as soon as a fixed orjson release is available.
+
+## ChromaDB 1.5.9
+
 The CI audit temporarily ignores `PYSEC-2026-311`, `CVE-2026-45830`, `CVE-2026-45831`, and `CVE-2026-45833` for ChromaDB 1.5.9 because no fixed PyPI release exists at review time.
 
 The reported attack paths are Chroma's network FastAPI collection-management and multi-tenant authorization endpoints. This project uses Chroma only as an embedded `PersistentClient` through `langchain-chroma`; it does not start, mount, or expose the Chroma HTTP server. Only authenticated application ingestion scripts create/update collections, and the Kubernetes network policy exposes only the application API.
