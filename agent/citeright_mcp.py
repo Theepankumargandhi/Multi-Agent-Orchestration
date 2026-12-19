@@ -24,6 +24,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from agent.grounding import evidence_from_state, extract_claims, repair_answer, verify_grounding
+from agent.meaning import configured_meaning_check
 
 MAX_CLAIMS = 12
 _PASSAGE_RE = re.compile(r"^-\s*source=(?P<source>[^,]+),\s*page=(?P<page>\d+)[^:]*:\s*(?P<text>.*)$", re.S)
@@ -95,7 +96,8 @@ def check_answer(answer: str, question: str = "") -> dict[str, Any]:
     Evidence is retrieved for the question (if given) and for each claim. Every claim comes back
     as "supported", "unsupported" (the documents do not say it, or not for the reason it gives:
     `unsupported_reason`) or "contradicted" (they say
-    otherwise: a different number, a negation, or an opposite word), with the deciding passage.
+    otherwise: a different number, a negation, an opposite word, or, with the optional meaning
+    check on, a conflicting meaning), with the deciding passage.
     `verified_answer` keeps only the supported sentences ("" when none is supported).
     """
     claims = extract_claims(answer)[:MAX_CLAIMS]
@@ -108,7 +110,9 @@ def check_answer(answer: str, question: str = "") -> dict[str, Any]:
             if line not in lines:
                 lines.append(line)
     evidence = evidence_from_state({"rag_notes": "\n".join(lines)})
-    report = verify_grounding(route="rag", answer=answer, evidence=evidence)
+    report = verify_grounding(
+        route="rag", answer=answer, evidence=evidence, meaning=configured_meaning_check()
+    )
     by_id = {item.evidence_id: item for item in evidence}
 
     results = []

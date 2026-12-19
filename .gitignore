@@ -22,6 +22,7 @@ data/patch-verify/
 data/regression-benchmark/
 data/maintainer-pilots/
 data/memory/
+data/models/
 data/execution-replay/
 data/incidents/
 data/process-supervision/

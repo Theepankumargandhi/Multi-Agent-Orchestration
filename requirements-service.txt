@@ -4,6 +4,8 @@ argon2-cffi>=25,<26
 chromadb>=1.0,<2
 # ChromaDB's local MiniLM embeddings call Tokenizer.enable_truncation, removed in tokenizers 1.0.
 tokenizers>=0.20,<1
+# Runs those embeddings and the optional meaning check (GROUNDING_MEANING_CHECK).
+onnxruntime>=1.20,<2
 cryptography>=50.0.2,<51
 ddgs>=9,<10
 fastapi>=0.135,<0.142

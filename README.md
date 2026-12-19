@@ -123,6 +123,7 @@ deletes accounts, chats and uploads.
 |---|---|---|
 | `GROQ_API_KEY` / `OPENAI_API_KEY` | – | At least one is required. |
 | `GROUNDING_VERIFICATION_ENABLED` | `true` in `.env.example` | Check claims before release. While on, answers from evidence stream sentence by sentence, each shown once its sources support it. |
+| `GROUNDING_MEANING_CHECK` | `false` | Add a small local model that compares meanings to the claim check. First run `python scripts/download_meaning_model.py` (about 96 MB). See [results](docs/grounding-verification.md#optional-meaning-check). |
 | `EVIDENCE_QUALITY_ENABLED` | `false` | Drop duplicate, stale, injected or conflicting web evidence; web answers then need 2+ independent sources. |
 | `GRAPH_WEB_HITL_ENABLED` | `true` | Ask before each web search. |
 | `TAVILY_API_KEY` | – | Search with [Tavily](https://tavily.com) (free tier: 1,000 searches a month) instead of the free DuckDuckGo-library backends, which often return nothing or only news. Without it, or if Tavily fails, the free backends are used. |

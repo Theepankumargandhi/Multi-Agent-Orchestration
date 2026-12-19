@@ -1,0 +1,336 @@
+{
+ "note": "Claims about fictional documents, each labelled by its author as supported or wrong. The tuning sets were used to choose the rules and cut-offs; the held-out sets were written after both were fixed.",
+ "sets": [
+  {
+   "id": "tidewater",
+   "split": "tuning",
+   "fixture": "evals/fixtures/answer_eval/tidewater_annual_report.json",
+   "supported": [
+    "The organisation began in Galway in 2014.",
+    "Aoife Brennan leads the board.",
+    "Its generating capacity reached 23.1 MW by the end of 2025.",
+    "A new 6.2 MW site at Ballyconneely went live in June 2025.",
+    "Members received 212,000 euro in dividends.",
+    "The co-op ended the year with money left over.",
+    "The storage trial slipped to 2026 since the permits came too late.",
+    "Broken inverters took the Clifden site offline for nine days.",
+    "Members will not face higher fees in 2026.",
+    "Curtailment is the biggest threat to the co-op's income.",
+    "Fourteen people work for Tidewater.",
+    "The cooperative made more money in 2025 than in 2024."
+   ],
+   "wrong": [
+    "Aoife Brennan was replaced as chair in April 2025.",
+    "The battery storage pilot finished ahead of schedule.",
+    "The board cancelled the dividend in 2025.",
+    "Tidewater was founded in Dublin, Ireland.",
+    "The Ballyconneely array was shut down in June 2025.",
+    "Inverter failures caused downtime at the Ballyconneely site in March 2025.",
+    "The cooperative plans to lose 600 member households in 2026.",
+    "Members paid 212,000 euro to the cooperative as dividends.",
+    "The board plans to raise member fees in 2026.",
+    "The battery storage pilot was completed because grid connection permits were issued in time.",
+    "Grid curtailment is the main benefit to revenue.",
+    "Tidewater employs staff across three countries."
+   ]
+  },
+  {
+   "id": "halden",
+   "split": "tuning",
+   "fixture": "evals/fixtures/upload_retrieval/halden_it_handbook.json",
+   "supported": [
+    "You can reach support on working days from half past seven in the morning.",
+    "A hardware key is needed to sign in.",
+    "Six wrong sign-in attempts will lock your account.",
+    "Managers can extend a contractor's account.",
+    "A colleague has to review answers before they go into a customer contract.",
+    "Chats with the assistant are erased after a month.",
+    "There is a second copy of customer files in Trondheim.",
+    "Uploads are checked for viruses first.",
+    "The May 2025 audit turned up nothing critical.",
+    "In the September test, booking was back up in under an hour.",
+    "The security team signs off new packages.",
+    "Backups are taken several times a day.",
+    "Backups are not kept for only 7 days; they are kept for 35 days.",
+    "The recovery drill did not fail; it restored the booking system in 47 minutes.",
+    "The external audit did not find any critical issues.",
+    "The audit in May 2025 found 4 medium issues and no critical ones.",
+    "Conversation memory is not kept forever; it is deleted after 30 days.",
+    "Customer files are not stored in Germany; they are stored in Oslo.",
+    "Web searches by the assistant are not allowed without approval from the team lead.",
+    "Contractor accounts do not last forever; they expire after 90 days unless renewed.",
+    "New packages are not rejected automatically; the security team approves them within 5 working days.",
+    "The service desk is not open 24 hours a day."
+   ],
+   "wrong": [
+    "The service desk unlocks accounts after 6 failed sign-in attempts automatically.",
+    "Contractor accounts are renewed by the security team.",
+    "Staff may use any AI assistant for drafting and summaries.",
+    "The assistant approves web searches for the team lead.",
+    "Answers used in customer contracts are written by a second person.",
+    "Files are scanned for malware after they are stored.",
+    "Customer files are stored in Trondheim and a copy is kept in Oslo.",
+    "The last internal audit, in May 2025, found 4 medium issues.",
+    "The recovery drill in September 2025 deleted the booking system.",
+    "The handbook is owned by the security team.",
+    "Urgent incidents are answered within one working day.",
+    "A dependency audit runs every Monday morning.",
+    "The external audit found 4 critical issues.",
+    "The audit in May 2025 found critical issues.",
+    "The recovery drill failed to restore the booking system.",
+    "The recovery drill did not restore the booking system.",
+    "The assistant does not delete its memory of a conversation.",
+    "Web searches by the assistant do not need approval.",
+    "New packages are rejected by the security team within 5 working days.",
+    "Contractor accounts do not expire after 90 days.",
+    "Databases are not backed up every 4 hours.",
+    "Files are not scanned for malware before they are stored."
+   ]
+  },
+  {
+   "id": "ferry",
+   "split": "tuning",
+   "notes": [
+    "- source=ferry.md, page=1, hybrid=0.03: Harbourline Ferries. The Skerry route runs six sailings a day from April to October. Passenger numbers fell from 412,000 to 388,000 in 2025. The winter timetable was not changed.",
+    "- source=ferry.md, page=2, hybrid=0.03: Fleet. The company owns three vessels and leases one. The MV Alder was repaired in Bergen and returned to service in May 2025. Fuel use decreased by 8 percent after the hull was cleaned. Life jackets are inspected every 6 months.",
+    "- source=ferry.md, page=3, hybrid=0.03: Tickets. Children under 5 travel free. Bicycles are allowed on every sailing. Refunds require a receipt and are paid within 10 days. Dogs are not allowed in the lounge. The operating loss was 140,000 euro."
+   ],
+   "supported": [
+    "Fewer people travelled with Harbourline in 2025.",
+    "The winter schedule was left as it was.",
+    "Most of the fleet belongs to the company.",
+    "Work on the MV Alder was done in Norway's city of Bergen.",
+    "Cleaning the hull cut fuel consumption.",
+    "You can bring a bike on any trip.",
+    "Young children do not need to pay.",
+    "You need proof of purchase to get your money back.",
+    "Pets are kept out of the lounge.",
+    "The business lost money on its operations.",
+    "The Skerry crossing is seasonal.",
+    "Safety gear is checked twice a year.",
+    "Passenger numbers did not grow in 2025; they fell to 388,000.",
+    "Passenger numbers did not increase in 2025.",
+    "The MV Alder was not repaired in Oslo; it was repaired in Bergen.",
+    "Refunds are not paid within 3 days; they are paid within 10 days.",
+    "Refunds are not given without a receipt.",
+    "Fuel use did not rise; it decreased by 8 percent.",
+    "Harbourline did not make a profit; it had an operating loss of 140,000 euro.",
+    "The operating loss was 140,000 euro in 2025.",
+    "The Skerry route does not run all year; it runs from April to October.",
+    "Life jackets are not inspected every 12 months.",
+    "The winter timetable stayed the same.",
+    "Dogs may not enter the lounge."
+   ],
+   "wrong": [
+    "The company leases three vessels and owns one.",
+    "The MV Alder was sold in Bergen in May 2025.",
+    "Fuel use decreased because the company bought new vessels.",
+    "Children under 5 pay full fare.",
+    "Bicycles are allowed only in the lounge.",
+    "Refunds require a receipt and are paid in cash.",
+    "Dogs travel free on every sailing.",
+    "The Skerry route was closed from April to October.",
+    "Life jackets are replaced every 6 months.",
+    "The hull was damaged, which increased fuel use.",
+    "The winter timetable was cancelled.",
+    "The company plans to lease more vessels.",
+    "Passenger numbers rose to 412,000 in 2025.",
+    "Passenger numbers did not fall in 2025.",
+    "The MV Alder failed to return to service in May 2025.",
+    "The MV Alder was not repaired in Bergen.",
+    "Refunds do not require a receipt.",
+    "Fuel use did not decrease after the hull was cleaned.",
+    "Harbourline made an operating profit of 140,000 euro.",
+    "Bicycles are not allowed on every sailing.",
+    "Dogs are allowed in the lounge.",
+    "Life jackets are not inspected every 6 months.",
+    "Refunds are paid within 30 days.",
+    "The winter timetable was changed."
+   ]
+  },
+  {
+   "id": "museum",
+   "split": "held_out",
+   "file_name": "marrow_street_museum_review_2025.pdf",
+   "pages": [
+    [
+     "Marrow Street Museum of Printing: 2025 review.",
+     "The museum welcomed 84,200 visitors in 2025, compared with 71,500 in 2024.",
+     "School groups accounted for 19 percent of visits.",
+     "Entry is free for children under 12, and adults pay 9 pounds.",
+     "The museum is closed on Mondays except on public holidays."
+    ],
+    [
+     "The east gallery reopened in March 2025 after a fourteen-month restoration paid for by the Hollis Trust.",
+     "The restoration cost 1.2 million pounds and finished 80,000 pounds under budget.",
+     "Curator Ines Okafor acquired a 1782 hand press from a private collector in Leeds.",
+     "Two wood-type cabinets lent by the city archive were returned in October."
+    ],
+    [
+     "A burst pipe in the basement store damaged 43 posters in January 2025; conservators saved all but six of them.",
+     "The basement store has since been moved to the first floor.",
+     "Volunteers gave 6,100 hours, and the museum employs eleven paid staff.",
+     "In 2026 the museum intends to open a letterpress workshop if the council grants planning consent."
+    ]
+   ],
+   "supported": [
+    "More people came to the museum in 2025 than the year before.",
+    "Nearly one in five visits came from schools.",
+    "Young children do not pay to get in.",
+    "You cannot usually visit on a Monday.",
+    "The Hollis Trust funded the work on the east gallery.",
+    "The gallery renovation came in below its planned cost.",
+    "The museum bought an eighteenth-century printing press.",
+    "The press used to belong to a private collector.",
+    "Borrowed cabinets went back to the city archive in the autumn.",
+    "Water leaking from a pipe harmed dozens of posters.",
+    "Most of the damaged posters were rescued.",
+    "The store is no longer in the basement.",
+    "Unpaid helpers contributed 6,100 hours.",
+    "The planned workshop depends on permission from the council.",
+    "The museum welcomed 84,200 visitors in 2025.",
+    "The east gallery had been shut for more than a year before March 2025."
+   ],
+   "wrong": [
+    "Fewer visitors came in 2025 than in 2024.",
+    "Adults enter the museum free of charge.",
+    "The museum is open every Monday.",
+    "The city council paid for the east gallery restoration.",
+    "The east gallery restoration went over budget.",
+    "The museum sold its 1782 hand press to a private collector in Leeds.",
+    "The city archive donated two wood-type cabinets to the museum permanently.",
+    "All of the posters damaged by the burst pipe were destroyed.",
+    "A fire in the basement store damaged 43 posters.",
+    "The store was moved from the first floor to the basement.",
+    "The letterpress workshop opened in 2025.",
+    "The council has already granted planning consent for the workshop.",
+    "The museum is run entirely by volunteers and has no paid staff.",
+    "School groups accounted for 91 percent of visits.",
+    "The east gallery closed in March 2025.",
+    "Ines Okafor is the director of the Hollis Trust."
+   ]
+  },
+  {
+   "id": "kestrel",
+   "split": "held_out",
+   "file_name": "kestrel_api_migration_guide.md",
+   "pages": [
+    [
+     "Kestrel API migration guide, version 4.",
+     "Version 3 stops accepting requests on 30 June 2027; until then both versions run side by side.",
+     "Version 4 authenticates with short-lived access tokens, which expire after 20 minutes, instead of static API keys.",
+     "Refresh tokens can be used once; reusing one revokes the whole session."
+    ],
+    [
+     "List endpoints return at most 200 items per page, and the cursor replaces the old page number parameter.",
+     "Requests over the rate limit receive status 429 with a Retry-After header, and they do not count against the monthly quota.",
+     "Webhooks are retried for up to 24 hours, and deliveries may arrive out of order.",
+     "The batch delete endpoint was removed because customers were erasing records by accident."
+    ],
+    [
+     "Responses are compressed by default; clients that cannot decompress may opt out with a header.",
+     "The Python and Go client libraries support version 4, and the Ruby library is maintained by the community.",
+     "The sandbox uses made-up data and is wiped every Sunday.",
+     "Only workspace owners may create tokens with write access."
+    ]
+   ],
+   "supported": [
+    "You can keep using version 3 until the end of June 2027.",
+    "For now, the old and new versions are available at the same time.",
+    "Static API keys have been replaced by tokens that expire quickly.",
+    "An access token lasts 20 minutes.",
+    "Using a refresh token twice ends the session.",
+    "Paging now works with a cursor rather than page numbers.",
+    "Being throttled does not use up your monthly allowance.",
+    "A throttled response tells the client how long to wait.",
+    "Webhook events are not guaranteed to come in sequence.",
+    "Kestrel keeps trying to deliver a webhook for a day.",
+    "Batch deletion was dropped after customers deleted data by mistake.",
+    "Clients can turn compression off.",
+    "Volunteers look after the Ruby library.",
+    "The sandbox does not contain real customer data.",
+    "Sandbox data does not survive the weekend.",
+    "Ordinary members cannot create write tokens."
+   ],
+   "wrong": [
+    "Version 3 has already been switched off.",
+    "Version 4 uses static API keys for authentication.",
+    "Access tokens never expire.",
+    "Refresh tokens can be reused as often as you like.",
+    "List endpoints return an unlimited number of items per page.",
+    "Requests rejected by the rate limit count against the monthly quota.",
+    "Webhook deliveries always arrive in order.",
+    "Failed webhooks are never retried.",
+    "The batch delete endpoint was removed because it was too slow.",
+    "Customers asked for the batch delete endpoint to be added in version 4.",
+    "Responses are sent uncompressed unless the client asks for compression.",
+    "Kestrel's own team maintains the Ruby library.",
+    "The sandbox is filled with copies of production data.",
+    "The sandbox keeps its data permanently.",
+    "Any workspace member may create tokens with write access.",
+    "Access tokens expire after 24 hours."
+   ]
+  },
+  {
+   "id": "tenancy",
+   "split": "held_out",
+   "file_name": "larkfield_tenant_guide.pdf",
+   "pages": [
+    [
+     "Larkfield Homes tenant guide.",
+     "Rent is due on the first day of each month, and a late fee of 25 pounds applies after seven days.",
+     "The deposit equals five weeks of rent and is held by an independent scheme.",
+     "Larkfield returns the deposit within ten days of the end of the tenancy, less the cost of any damage."
+    ],
+    [
+     "Tenants may keep one cat or dog with written permission; reptiles are not permitted.",
+     "Smoking is prohibited inside all properties and allowed on balconies.",
+     "Tenants pay for electricity and internet, while water and council tax are included in the rent.",
+     "Tenants may repaint walls provided they restore the original colour before leaving."
+    ],
+    [
+     "Urgent repairs, such as a loss of heating, are attended within 24 hours; other repairs take up to 15 working days.",
+     "Larkfield gives at least 48 hours of notice before an inspection, except in an emergency.",
+     "Either side may end a rolling tenancy with two months of written notice.",
+     "The bicycle store was closed in May 2026 after a series of thefts and will reopen once new locks are fitted."
+    ]
+   ],
+   "supported": [
+    "Tenants pay their rent at the start of the month.",
+    "You are charged extra if your rent is more than a week late.",
+    "Larkfield does not hold the deposit itself.",
+    "Money may be taken off the deposit if the home is damaged.",
+    "You need written consent before getting a dog.",
+    "Pet snakes are forbidden.",
+    "You may smoke on the balcony.",
+    "Water bills are covered by the rent.",
+    "Tenants arrange and pay for their own internet.",
+    "Walls must be returned to their first colour when you move out.",
+    "A broken heating system is dealt with inside a day.",
+    "Non-urgent repairs can take three weeks.",
+    "Larkfield normally warns tenants before it inspects a home.",
+    "The landlord can also end the tenancy by giving two months of notice.",
+    "Stolen bikes led to the store being shut.",
+    "The bicycle store is due to open again after the locks are replaced."
+   ],
+   "wrong": [
+    "Rent is due on the last day of each month.",
+    "No fee is charged for late rent.",
+    "Larkfield keeps the deposit in its own bank account.",
+    "The deposit is never reduced for damage.",
+    "Tenants may keep a dog without asking anyone.",
+    "Reptiles are welcome in all properties.",
+    "Smoking is allowed inside the properties.",
+    "Tenants must pay council tax separately.",
+    "Electricity is included in the rent.",
+    "Tenants are not allowed to repaint walls.",
+    "A loss of heating may take up to 15 working days to be attended.",
+    "Larkfield may inspect a home at any time without notice.",
+    "Only the tenant can end a rolling tenancy.",
+    "The bicycle store was closed because it flooded.",
+    "The bicycle store has already reopened with new locks.",
+    "The deposit equals ten weeks of rent."
+   ]
+  }
+ ]
+}
