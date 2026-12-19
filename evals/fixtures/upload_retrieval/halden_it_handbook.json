@@ -1,0 +1,44 @@
+{
+  "file_name": "Halden_IT_Handbook.pdf",
+  "note": "Fictional company. It deliberately covers the same topics as this project's docs (approvals, memory, uploads, audits, models), where the two compete hardest in search.",
+  "pages": [
+    [
+      "Halden Logistics - IT Handbook",
+      "Support",
+      "The service desk is open from 07:30 to 18:00 on working days.",
+      "Urgent incidents are answered within 20 minutes and all others within one working day.",
+      "The handbook is owned by the platform team and reviewed every March."
+    ],
+    [
+      "Accounts and sign-in",
+      "Every account uses a passphrase of at least 16 characters and a hardware security key.",
+      "Accounts are locked after 6 failed sign-in attempts and unlocked by the service desk.",
+      "Contractor accounts expire after 90 days unless the line manager renews them."
+    ],
+    [
+      "Using AI assistants",
+      "Staff may use the approved assistant, Skipper, for drafting and summaries.",
+      "Web searches by the assistant need approval from the team lead before they run.",
+      "The assistant keeps its memory of a conversation for 30 days and then deletes it.",
+      "Answers used in customer contracts must be checked by a second person."
+    ],
+    [
+      "Files and uploads",
+      "The largest file that can be uploaded to the document portal is 250 MB.",
+      "Files are scanned for malware before they are stored.",
+      "Customer files are stored in Oslo and a copy is kept in Trondheim."
+    ],
+    [
+      "Software and security audits",
+      "New packages are approved by the security team within 5 working days.",
+      "A dependency audit runs every Sunday night and its exceptions expire after 60 days.",
+      "The last external audit, in May 2025, found 4 medium issues and no critical ones."
+    ],
+    [
+      "Backups and recovery",
+      "Databases are backed up every 4 hours and backups are kept for 35 days.",
+      "The recovery drill in September 2025 restored the booking system in 47 minutes.",
+      "The target recovery time is 2 hours."
+    ]
+  ]
+}

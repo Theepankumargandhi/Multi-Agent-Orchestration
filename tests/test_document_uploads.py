@@ -203,3 +203,50 @@ def test_cited_page_text_is_found_only_for_its_owner(stores):
     assert local_rag.find_passage("plan.md", 1, owner="bob") is None
     assert local_rag.find_passage("plan.md", 2, owner="alice") is None
     assert local_rag.find_passage("README.md", 1, owner="bob")["text"].startswith("The service streams")
+
+
+def _candidates(*collections):
+    return [{"doc_idx": index, "collection": collection} for index, collection in enumerate(collections)]
+
+
+@pytest.mark.parametrize(
+    ("collections", "limit", "kept"),
+    [
+        # A long upload (0) fills the top of the list; the docs (1) still get a third of the places.
+        ((0, 0, 0, 0, 0, 0, 0, 1, 1, 1), 6, [0, 1, 2, 3, 7, 8]),
+        ((0, 0, 0, 0, 1), 3, [0, 1, 4]),
+        # Both already have their places: the order is untouched.
+        ((1, 0, 1, 0, 1, 1), 4, [0, 1, 2, 3]),
+        # One collection, or a single place: simply the best.
+        ((1, 1, 1, 1), 3, [0, 1, 2]),
+        ((0, 0, 1), 1, [0]),
+        # Fewer passages than places.
+        ((0, 1, 1), 6, [0, 1, 2]),
+    ],
+)
+def test_both_collections_keep_places_in_the_results(collections, limit, kept):
+    result = local_rag._keep_places(_candidates(*collections), limit)
+    assert [candidate["doc_idx"] for candidate in result] == kept
+
+
+def test_a_long_upload_does_not_push_the_project_docs_out(stores):
+    sections = "".join(f"# Part {n}\nHow are answers streamed in release {n}.\n\n" for n in range(30))
+    local_rag.ingest_upload("alice", "manual.md", sections.encode())
+
+    for limit in (3, 6):
+        notes = local_rag.search_local_knowledge("how are answers streamed", limit=limit, owner="alice")
+        assert "source=README.md" in notes and "source=manual.md" in notes
+        assert len(notes.splitlines()) == limit
+
+
+def test_more_passages_are_returned_only_to_users_with_uploads(stores):
+    sections = "".join(f"# Part {n}\nHow are answers streamed in release {n}.\n\n" for n in range(30))
+    local_rag.ingest_upload("alice", "manual.md", sections.encode())
+
+    def search(owner, **limits):
+        return local_rag.search_local_knowledge("how are answers streamed", owner=owner, **limits)
+
+    assert len(search("alice", limit=3, limit_with_uploads=6).splitlines()) == 6
+    assert search("bob", limit=1, limit_with_uploads=6).count("source=") == 1
+    # The cache keeps the two sizes apart.
+    assert len(search("alice", limit=3).splitlines()) == 3

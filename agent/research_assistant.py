@@ -159,6 +159,10 @@ _model_cache = {}
 OPENAI_CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini").strip()
 GROQ_CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-120b").strip()
 DEFAULT_VAGUE_NEWS_TOPIC = os.getenv("DEFAULT_VAGUE_NEWS_TOPIC", "ai").strip().lower()
+# Passages from document search shown to the model. With uploads, those and the project docs share the
+# places; six, with two kept for each, lost the fewest right pages (evals.upload_retrieval_evaluation).
+RAG_PASSAGES = 3
+RAG_PASSAGES_WITH_UPLOADS = 6
 HYBRID_ROUTER_ENABLE = os.getenv("HYBRID_ROUTER_ENABLE", "true").strip().lower() in {"1", "true", "yes", "on"}
 HYBRID_ROUTER_MIN_CONFIDENCE = float(os.getenv("HYBRID_ROUTER_MIN_CONFIDENCE", "0.75"))
 GRAPH_WEB_HITL_ENABLED = os.getenv("GRAPH_WEB_HITL_ENABLED", os.getenv("WEB_HITL_ENABLED", "true")).strip().lower() in {"1", "true", "yes", "on"}
@@ -1617,7 +1621,8 @@ async def rag_agent(state: AgentState, config: RunnableConfig):
         rag_result = await asyncio.to_thread(
             search_local_knowledge,
             query,
-            limit=3,
+            limit=RAG_PASSAGES,
+            limit_with_uploads=RAG_PASSAGES_WITH_UPLOADS,
             return_meta=True,
             owner=str((config.get("configurable") or {}).get("user_id") or "").strip() or LOCAL_UPLOAD_OWNER,
         )

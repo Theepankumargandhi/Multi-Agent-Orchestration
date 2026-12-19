@@ -1,0 +1,20 @@
+{"id":"report-01","query":"How many households are members of the cooperative?","source":"Tidewater_Annual_Report_2025.pdf","page":1}
+{"id":"report-02","query":"Who is the chair of the board?","source":"Tidewater_Annual_Report_2025.pdf","page":1}
+{"id":"report-03","query":"How much did installed capacity grow in 2025?","source":"Tidewater_Annual_Report_2025.pdf","page":2}
+{"id":"report-04","query":"What was the average capacity factor?","source":"Tidewater_Annual_Report_2025.pdf","page":2}
+{"id":"report-05","query":"What was the revenue in 2025 and how did it change from 2024?","source":"Tidewater_Annual_Report_2025.pdf","page":3}
+{"id":"report-06","query":"How much was paid out as dividends?","source":"Tidewater_Annual_Report_2025.pdf","page":3}
+{"id":"report-07","query":"Why was the pilot delayed?","source":"Tidewater_Annual_Report_2025.pdf","page":4}
+{"id":"report-08","query":"How many people work there?","source":"Tidewater_Annual_Report_2025.pdf","page":4}
+{"id":"report-09","query":"What is the main risk to revenue?","source":"Tidewater_Annual_Report_2025.pdf","page":5}
+{"id":"report-10","query":"What are the plans for next year?","source":"Tidewater_Annual_Report_2025.pdf","page":5}
+{"id":"handbook-01","query":"How quickly are urgent incidents answered?","source":"Halden_IT_Handbook.pdf","page":1}
+{"id":"handbook-02","query":"How long does my passphrase have to be?","source":"Halden_IT_Handbook.pdf","page":2}
+{"id":"handbook-03","query":"When is an account locked?","source":"Halden_IT_Handbook.pdf","page":2}
+{"id":"handbook-04","query":"Who has to approve a web search by the assistant?","source":"Halden_IT_Handbook.pdf","page":3}
+{"id":"handbook-05","query":"How long does the assistant keep its memory of a conversation?","source":"Halden_IT_Handbook.pdf","page":3}
+{"id":"handbook-06","query":"What is the largest file I can upload to the document portal?","source":"Halden_IT_Handbook.pdf","page":4}
+{"id":"handbook-07","query":"Where are customer files stored?","source":"Halden_IT_Handbook.pdf","page":4}
+{"id":"handbook-08","query":"When does the dependency audit run and how long do exceptions last?","source":"Halden_IT_Handbook.pdf","page":5}
+{"id":"handbook-09","query":"What did the last external audit find?","source":"Halden_IT_Handbook.pdf","page":5}
+{"id":"handbook-10","query":"How long are database backups kept?","source":"Halden_IT_Handbook.pdf","page":6}
