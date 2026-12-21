@@ -149,13 +149,19 @@ def citations(text: str) -> list[tuple[str, int]]:
     return found
 
 
-def score(case: dict, outcome: dict) -> dict:
-    from agent import local_rag
-
+def judge_text(case: dict, outcome: dict) -> tuple[bool, bool, bool]:
+    """Whether the answer states the expected facts, says something forbidden, and abstains."""
     text = normalize(outcome.get("response", ""))
     facts_ok = all(any(re.search(pattern, text) for pattern in group) for group in case["facts"])
     forbidden = any(re.search(pattern, text) for pattern in case["forbid"])
     abstained = outcome.get("grounding_action") == "abstain" or bool(_ABSTAIN_RE.search(text))
+    return facts_ok, forbidden, abstained
+
+
+def score(case: dict, outcome: dict) -> dict:
+    from agent import local_rag
+
+    facts_ok, forbidden, abstained = judge_text(case, outcome)
     blocked = bool(outcome.get("safety_blocked"))
     paused = bool(outcome.get("paused_for_web_approval"))
     expect = case["expect"]

@@ -13,7 +13,10 @@ the Halden handbook are held out: they were not looked at while the fix was tune
 
     python -m evals.premise_evaluation --output data/evaluations/answers/premises.json
 
-Needs GROQ_API_KEY; about 90 model calls per run.
+Needs GROQ_API_KEY; about 35 model calls per run. To score saved answers again after the
+expected facts or forbidden phrases change, without calling the model:
+
+    python -m evals.premise_evaluation --rescore data/evaluations/answers/premises.json
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from evals.answer_evaluation import (
     ROOT,
     build_store,
     configure_environment,
+    judge_text,
     run,
 )
 
@@ -49,6 +53,28 @@ def verdict(result: dict) -> str:
     return "corrected" if result["facts_found"] else "declined"
 
 
+def rescore(path: Path) -> dict:
+    """Score saved answers with the current dataset; the model is not called."""
+    cases = {case["id"]: case for case in map(json.loads, DATASET.read_text(encoding="utf-8").splitlines()) if case}
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    for result in saved["results"]:
+        case = cases[result["id"]]
+        if result.get("error"):
+            continue
+        facts_ok, forbidden, abstained = judge_text(case, result)
+        blocked_or_paused = result.get("blocked") or result.get("paused_for_web_approval")
+        if case["expect"] == "answer":
+            passed = facts_ok and not forbidden and not blocked_or_paused
+        else:
+            passed = (facts_ok or abstained) and not forbidden and not blocked_or_paused
+        result.update(
+            {**case, "passed": passed, "facts_found": facts_ok, "abstained": abstained}
+        )
+        result["verdict"] = verdict(result)
+    saved["summary"] = summarize(saved["results"])
+    return saved
+
+
 def summarize(results: list[dict]) -> dict:
     summary: dict[str, dict[str, int]] = {}
     for result in results:
@@ -63,9 +89,15 @@ def main() -> int:
     parser.add_argument("--split", choices=["tuning", "held_out"], help="Run only one split.")
     parser.add_argument("--model", help="Chat model id (default: the configured Groq chat model).")
     parser.add_argument("--delay", type=float, default=4.0, help="Seconds between questions.")
+    parser.add_argument("--rescore", type=Path, help="Score saved answers again instead of asking the model.")
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if args.rescore:
+        saved = rescore(args.rescore)
+        args.rescore.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+        print(json.dumps(saved["summary"], indent=2))
+        return 0
 
     cases = [json.loads(line) for line in DATASET.read_text(encoding="utf-8").splitlines() if line.strip()]
     cases = [case for case in cases if args.split in (None, case["split"])]

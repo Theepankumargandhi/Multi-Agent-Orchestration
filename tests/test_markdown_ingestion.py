@@ -98,3 +98,28 @@ def test_warm_up_loads_the_index_and_never_raises(monkeypatch, tmp_path):
     assert local_rag.warm_up() is False
     monkeypatch.setattr(local_rag, "USE_CHROMA_RAG", False)
     assert local_rag.warm_up() is False
+
+
+def test_sample_output_marked_not_evidence_is_left_out(store, tmp_path):
+    (tmp_path / "guide.md").write_text(
+        "# Checking answers\nThe checker removes unsupported claims.\n\n<!-- not evidence -->\n```text\n"
+        "The ferry was delayed because the cooperative ran out of money.\n```\n<!-- /not evidence -->\n\n"
+        "## Next\nMore text.\n",
+        encoding="utf-8",
+    )
+
+    local_rag.ingest_markdown_to_chroma(["guide.md"])
+
+    texts = " ".join(text for text, _ in store.rows.values())
+    assert "removes unsupported claims" in texts and "More text" in texts
+    assert "ran out of money" not in texts
+    # Citations keep pointing at the same sections.
+    assert sorted(meta["page"] for _, meta in store.rows.values()) == [1, 2]
+
+
+def test_the_docs_mark_their_sample_wrong_answers():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    text = local_rag._NOT_EVIDENCE_RE.sub("", (root / "docs" / "mcp-server.md").read_text(encoding="utf-8"))
+    assert "ran out of money" not in text
