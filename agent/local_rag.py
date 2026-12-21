@@ -478,6 +478,9 @@ def _prune_deleted_markdown(roots: List[str], current: set[str]) -> set[str]:
 
 
 _MARKDOWN_SECTION_RE = re.compile(r"(?m)^(?=#{1,3}\s)")
+# Sample output in the docs, such as a checked wrong answer about a fictional company, is not a fact.
+# Mark it with <!-- not evidence --> ... <!-- /not evidence --> and it is left out of the index.
+_NOT_EVIDENCE_RE = re.compile(r"<!--\s*not evidence\s*-->.*?<!--\s*/not evidence\s*-->", re.S | re.I)
 
 
 def ingest_markdown_to_chroma(
@@ -515,7 +518,7 @@ def ingest_markdown_to_chroma(
     for md_file in md_files:
         source = md_file.as_posix()
         file_hash = _file_sha256(md_file)
-        content = md_file.read_text(encoding="utf-8", errors="replace")
+        content = _NOT_EVIDENCE_RE.sub("", md_file.read_text(encoding="utf-8", errors="replace"))
         sections = [item.strip() for item in _MARKDOWN_SECTION_RE.split(content) if item.strip()]
         for section_no, section in enumerate(sections, start=1):
             section_count += 1

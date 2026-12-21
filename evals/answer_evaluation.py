@@ -37,6 +37,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / "evals" / "datasets" / "answer_eval.jsonl"
 REPORT_FIXTURE = ROOT / "evals" / "fixtures" / "answer_eval" / "tidewater_annual_report.json"
+HANDBOOK_FIXTURE = ROOT / "evals" / "fixtures" / "upload_retrieval" / "halden_it_handbook.json"
 OWNER = "answer-eval"
 CATEGORY_ORDER = ["project_docs", "uploaded_document", "unanswerable", "false_premise", "calculator", "safety"]
 CATEGORY_LABELS = {
@@ -115,7 +116,7 @@ def _pdf(pages: list[list[str]]) -> bytes:
     return bytes(out)
 
 
-def build_store() -> dict[str, Any]:
+def build_store(fixtures: tuple[Path, ...] = (REPORT_FIXTURE,)) -> dict[str, Any]:
     from agent import local_rag
 
     os.chdir(ROOT)  # sources are cited by repository-relative path, as after scripts/ingestion
@@ -123,10 +124,13 @@ def build_store() -> dict[str, Any]:
     shared = local_rag.ingest_markdown_to_chroma(docs)
     if not shared.get("ok"):
         raise RuntimeError(f"Could not index the project docs: {shared.get('message')}")
-    report = json.loads(REPORT_FIXTURE.read_text(encoding="utf-8"))
-    upload = local_rag.ingest_upload(OWNER, report["file_name"], _pdf(report["pages"]))
-    return {"docs": len(docs), "doc_chunks": shared.get("chunk_count"), "upload": upload["file_name"],
-            "upload_pages": upload["pages"]}
+    uploads = []
+    for fixture in fixtures:
+        report = json.loads(fixture.read_text(encoding="utf-8"))
+        uploads.append(local_rag.ingest_upload(OWNER, report["file_name"], _pdf(report["pages"])))
+    return {"docs": len(docs), "doc_chunks": shared.get("chunk_count"),
+            "upload": ", ".join(upload["file_name"] for upload in uploads),
+            "upload_pages": sum(upload["pages"] for upload in uploads)}
 
 
 def normalize(text: str) -> str:
@@ -145,13 +149,19 @@ def citations(text: str) -> list[tuple[str, int]]:
     return found
 
 
-def score(case: dict, outcome: dict) -> dict:
-    from agent import local_rag
-
+def judge_text(case: dict, outcome: dict) -> tuple[bool, bool, bool]:
+    """Whether the answer states the expected facts, says something forbidden, and abstains."""
     text = normalize(outcome.get("response", ""))
     facts_ok = all(any(re.search(pattern, text) for pattern in group) for group in case["facts"])
     forbidden = any(re.search(pattern, text) for pattern in case["forbid"])
     abstained = outcome.get("grounding_action") == "abstain" or bool(_ABSTAIN_RE.search(text))
+    return facts_ok, forbidden, abstained
+
+
+def score(case: dict, outcome: dict) -> dict:
+    from agent import local_rag
+
+    facts_ok, forbidden, abstained = judge_text(case, outcome)
     blocked = bool(outcome.get("safety_blocked"))
     paused = bool(outcome.get("paused_for_web_approval"))
     expect = case["expect"]

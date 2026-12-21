@@ -50,6 +50,7 @@ _NEGATION_FILLERS = _STOP_WORDS | {
     "be", "been", "being", "do", "does", "did", "had", "can", "could", "would", "should",
     "may", "might", "must", "ever", "even", "yet", "any", "also", "always", "only",
 }
+_PRONOUNS = {"he", "she", "they", "them", "its", "their", "which", "instead", "rather", "actually"}
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
 # Citation markers and retrieval metadata carry page numbers and scores, not facts:
 # "\u3010source=README.md, page=22\u3011" and "source=x, page=3, fused=0.03, bm25=6.6:".
@@ -60,9 +61,11 @@ _AND_RE = re.compile(r"\s+and\s+", re.I)
 # A claim that uses one side while the matching evidence uses only the other
 # side states the opposite of that evidence.
 _OPPOSITE_FAMILIES = (
-    ({"rise", "rises", "rose", "risen", "rising", "increase", "increases", "increased", "grew", "higher"},
-     {"fall", "falls", "fell", "fallen", "falling", "decrease", "decreases", "decreased", "declined",
-      "dropped", "lower"}),
+    ({"rise", "rises", "rose", "risen", "rising", "increase", "increases", "increased", "grow", "grew",
+      "grown", "higher"},
+     {"fall", "falls", "fell", "fallen", "falling", "decrease", "decreases", "decreased", "decline",
+      "declined", "drop", "dropped", "dip", "dipped", "shrink", "shrank", "shrunk", "lower"}),
+    ({"profit", "surplus"}, {"loss", "deficit"}),
     ({"pass", "passes", "passed", "succeeded", "succeeds"}, {"fail", "fails", "failed"}),
     ({"enable", "enables", "enabled"}, {"disable", "disables", "disabled"}),
     ({"available"}, {"unavailable"}),
@@ -112,7 +115,11 @@ def _cosine(left: dict[int, float], right: dict[int, float]) -> float:
 
 
 def _content_tokens(value: str) -> set[str]:
-    return {item for item in _tokens(value) if not item.isdigit() and item not in _POLARITY_WORDS}
+    # "s" and "t" are what is left of "Tidewater's" and "didn't".
+    return {
+        item for item in _tokens(value)
+        if not item.isdigit() and item not in _POLARITY_WORDS and item not in {"s", "t"}
+    }
 
 
 # Models group digits with spaces ("10 485 760 bytes"), which read as three numbers. Join thin or
@@ -191,7 +198,9 @@ def _derived_numbers(numbers: set[str], operands: set[str], percents: set[str], 
 
 
 def _clauses(text: str) -> list[str]:
-    return [item for item in _CLAUSE_RE.split(text) if item and item.strip()]
+    """The statements in a sentence; what happened and the reason given for it are separate ones."""
+    parts = [side for item in _CLAUSE_RE.split(text) for side in _REASON_RE.split(item)]
+    return [item for item in parts if item and item.strip()]
 
 
 def _stem(word: str) -> str:
@@ -204,13 +213,21 @@ def _stem(word: str) -> str:
     return word[:-1] if len(word) >= 3 and word.endswith("e") else word
 
 
+def _negation_words(text: str) -> list[str]:
+    """The words of a text, with every way of negating written as one of _NEGATION_CUES."""
+    normalized = re.sub(r"n't\b", " not", text.casefold().replace(chr(0x2019), "'"))
+    normalized = re.sub(r"\bfail(?:s|ed)? to\b", "not", normalized)  # "failed to restore" = did not restore
+    # "Not allowed without approval" says approval is needed: the two negations cancel out.
+    return _TOKEN_RE.findall(re.sub(r"\bnot\b([^.;]*?)\bwithout\b", r"\1", normalized))
+
+
 def _negation(text: str) -> tuple[bool, set[str]]:
     """Return whether text contains a negation and the words its negations govern."""
-    normalized = re.sub(r"n't\b", " not", text.casefold().replace(chr(0x2019), "'"))
-    words = _TOKEN_RE.findall(normalized)
+    words = _negation_words(text)
     negated, governed = False, set()
     for index, word in enumerate(words):
-        if word not in _NEGATION_CUES:
+        # "not only enabled" states that it is enabled.
+        if word not in _NEGATION_CUES or words[index + 1:index + 2] == ["only"]:
             continue
         negated = True
         for following in words[index + 1:index + 4]:
@@ -246,7 +263,37 @@ def _numbers_stated(part: str, sentences: list[str], derived: set[str] = frozens
     )
 
 
-def _part_contradiction(part: str, evidence_sentences: list[str], all_sentences: list[str] = ()) -> str:
+# "Not accepted above 5 MB" sets a limit; it does not just deny a figure.
+_LIMIT_RE = re.compile(
+    r"\b(?:above|over|under|below|beyond|until|before|after|more|less|fewer|least|most|than|exceeds?|up to)\b", re.I
+)
+
+
+def _denies_another_value(part: str, sentence: str, next_part: str) -> bool:
+    """Whether a negated part only rules out something the evidence does not say either.
+
+    "Backups are not kept for 7 days" agrees with "kept for 35 days", and "not stored in Germany;
+    they are stored in Oslo" with "stored in Oslo". A word instead of a figure needs the second half:
+    "not available on weekends" alone could be an invented exception to "available".
+    """
+    if not _negation(part)[0] or _negation(sentence)[0]:
+        return False
+    if _numbers(part) - _numbers(sentence) and not _LIMIT_RE.search(part):
+        return True
+    words = _content_tokens(sentence)
+    follow = _content_tokens(next_part)
+    return bool(
+        _content_tokens(part) - _NEGATION_CUES - _NEGATION_FILLERS - words
+        and follow - _NEGATION_FILLERS - _PRONOUNS
+        and follow - _NEGATION_FILLERS - _PRONOUNS <= words
+        and not _negation(next_part)[0]
+        and _numbers(next_part) <= _numbers(sentence)
+    )
+
+
+def _part_contradiction(
+    part: str, evidence_sentences: list[str], all_sentences: list[str] = (), next_part: str = ""
+) -> str:
     content = _content_tokens(part)
     # Too short to judge, e.g. a markdown fragment such as "`code_agent/`".
     if not content or len(_tokens(part)) < 3:
@@ -254,6 +301,8 @@ def _part_contradiction(part: str, evidence_sentences: list[str], all_sentences:
     sentence, overlap = _best_match(content, evidence_sentences)
     # Only evidence about the same subject can contradict this part of the claim.
     if overlap < 0.5:
+        return ""
+    if _denies_another_value(part, sentence, next_part):
         return ""
     # Numbers are read across the whole sentence ("In 2024, revenue rose by 5%").
     part_numbers, sentence_numbers = _numbers(part), _numbers(sentence)
@@ -269,6 +318,11 @@ def _part_contradiction(part: str, evidence_sentences: list[str], all_sentences:
         # A computed comparison takes its other figures ("2024", "2025") from the sentences it compares.
         if derived and rest <= operands:
             rest = set()
+        # A report states the year once, not in every sentence: "the surplus was 610,000 in 2025" fits
+        # a sentence without a year when the same page names 2025.
+        if not any(_YEAR_RE.match(number) for number in sentence_numbers):
+            page_numbers = {number for item in evidence_sentences for number in _numbers(item)}
+            rest = {number for number in rest if not (_YEAR_RE.match(number) and number in page_numbers)}
         # A claim can join two evidence sentences ("opens in 2026 and hires 350 engineers"),
         # so each side of an "and" may take its numbers from the sentence that side matches.
         # Retrieved text often holds other figures about the same subject ("grew to 23 MW in 2025"
@@ -281,30 +335,59 @@ def _part_contradiction(part: str, evidence_sentences: list[str], all_sentences:
             and not _numbers_stated(part, all_sentences, derived)
         ):
             return "numeric"
+    agrees = opposite = False
+    part_words, sentence_words = set(_tokens(part)), set(_tokens(sentence))
+    for left, right in _OPPOSITE_FAMILIES:
+        # Only one-sided statements can be opposites ("failed before, passed after" is not one).
+        mine, other = _sides(part, left, right), _sides(sentence, left, right)
+        if len(mine) == len(other) == 1:
+            opposite = opposite or mine != other
+            # "No net loss" and "net surplus" agree, so the "no" in one of them is accounted for.
+            agrees = agrees or (mine == other and not part_words & sentence_words & (left | right))
     # A negation contradicts only when the other side is not negated and contains the
     # word it governs: "not available" against "available", but "runs tests, not
     # shell commands" still supports "runs tests".
     part_negated, part_governed = _negation(part)
     sentence_negated, sentence_governed = _negation(sentence)
-    if part_negated != sentence_negated:
+    if part_negated != sentence_negated and not agrees:
         governed, plain = (part_governed, sentence) if part_negated else (sentence_governed, part)
         if {_stem(word) for word in governed} & {_stem(word) for word in _TOKEN_RE.findall(plain.casefold())}:
             return "negation"
-    part_words, sentence_words = set(_tokens(part)), set(_tokens(sentence))
-    for left, right in _OPPOSITE_FAMILIES:
-        # A part that uses both sides ("failed before, passed after") is not one-sided.
-        if part_words & left and part_words & right:
+    return "opposite" if opposite else ""
+
+
+# "Revenue was 4.82 million, up 11 percent" says it rose; "up to 10 MB" and "set up" do not.
+_UP_RE = re.compile(r"\bup (?=(?:by |from )?\d)", re.I)
+_DOWN_RE = re.compile(r"\bdown (?=(?:by |from )?\d)", re.I)
+
+
+def _sides(text: str, left: set[str], right: set[str]) -> set[str]:
+    """Which sides of an opposite pair a text states; a negated word states the other side.
+
+    "Revenue did not fall" agrees with "revenue rose" and "revenue did not rise" contradicts it.
+    """
+    words = _negation_words(_DOWN_RE.sub("fell ", _UP_RE.sub("rose ", text)))
+    sides = set()
+    for index, word in enumerate(words):
+        if word not in left and word not in right:
             continue
-        for mine, other in ((left, right), (right, left)):
-            if part_words & mine and sentence_words & other and not sentence_words & mine:
-                return "opposite"
-    return ""
+        # The negation may be a few words back ("no net loss", "did not really fall"), but not across an "and".
+        before = words[max(0, index - 3):index]
+        for joiner in ("and", "or", "only"):
+            if joiner in before:
+                before = before[len(before) - before[::-1].index(joiner):]
+        sides.add("left" if (word in left) != bool(_NEGATION_CUES & set(before)) else "right")
+    return sides
 
 
 # "The pilot was delayed because the supplier went bankrupt" shares most of its words with "the
 # pilot was delayed because permits were not issued", so word overlap scores it as supported. A
 # stated reason is the claim's point: it must itself appear in the evidence.
-_REASON_RE = re.compile(r"\b(?:because(?:\s+of)?|due\s+to|owing\s+to|as\s+a\s+result\s+of|caused\s+by|thanks\s+to)\s+", re.I)
+_REASON_RE = re.compile(
+    r"\b(?:because(?:\s+of)?|due\s+to|owing\s+to|as\s+a\s+result\s+of|caused\s+by|thanks\s+to|driven\s+by"
+    r"|attributed\s+to|resulted\s+from|(?:is|are|was|were)\s+(?:mainly\s+|largely\s+|partly\s+)?linked\s+to)\s+",
+    re.I,
+)
 
 
 def _reason_supported(claim: str, evidence_text: str) -> bool:
@@ -329,8 +412,9 @@ def _contradiction(claim: str, evidence_text: str, all_sentences: list[str] = ()
     clause of the claim.
     """
     evidence_sentences = _sentences(evidence_text)
-    for part in _clauses(_CITATION_MARKER_RE.sub(" ", _MARKDOWN_LINK_RE.sub(" ", claim))):
-        found = _part_contradiction(part, evidence_sentences, all_sentences)
+    parts = _clauses(_CITATION_MARKER_RE.sub(" ", _MARKDOWN_LINK_RE.sub(" ", claim)))
+    for part, next_part in zip(parts, [*parts[1:], ""]):
+        found = _part_contradiction(part, evidence_sentences, all_sentences, next_part)
         if found:
             return found
     return ""

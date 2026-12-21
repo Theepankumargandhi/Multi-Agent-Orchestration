@@ -32,6 +32,7 @@ it needs no API key, and checking calls no model: it is the app's deterministic 
 Example: a three-page fictional report (`Harbourline_Annual_Report_2025.pdf`) added with
 `add_document`, then this answer checked. Real output, shortened:
 
+<!-- not evidence -->
 ```text
 check_answer("Fare income was 2.61 million euro in 2025, up 0.36 million euro from 2024.
               The Kilbeg route was suspended for 11 days after a storm damaged the pier.
@@ -46,6 +47,7 @@ verdict: partly_supported (2/4 supported)
 verified_answer: Fare income was 2.61 million euro in 2025, up 0.36 million euro from 2024.
                  Members received 94,000 euro in dividends.
 ```
+<!-- /not evidence -->
 
 ## Connect a client
 
