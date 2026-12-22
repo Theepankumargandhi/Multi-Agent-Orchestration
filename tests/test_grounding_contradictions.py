@@ -315,3 +315,37 @@ def test_a_setting_name_is_not_a_statement():
     claim = "When `GRAPH_WEB_HITL_ENABLED` is disabled, the system skips the approval step."
     assert _claim(claim, evidence).contradiction == ""
     assert _claim("`GRAPH_WEB_HITL_ENABLED` is `false` by default.", evidence).contradiction == "opposite"
+
+
+def test_a_quoted_example_in_a_source_is_not_evidence_for_the_claim_it_quotes():
+    notes = (
+        '- source=docs/checker.md, page=3, hybrid=0.03: "The pilot was delayed because the supplier went '
+        'bankrupt" shares most of its words with the real reason, so word overlap alone scored it as supported.'
+    )
+    evidence = evidence_from_state({"rag_notes": notes})
+    claim = verify_grounding(route="rag", answer="The pilot was delayed because the supplier went bankrupt.", evidence=evidence)
+    assert not claim.claims[0].supported
+
+
+def test_reported_speech_may_rest_on_a_quote():
+    notes = '- source=news.html, page=1, hybrid=0.03: The chief executive said "we expect revenue to grow next year".'
+    evidence = evidence_from_state({"rag_notes": notes})
+    said = verify_grounding(route="rag", answer="The chief executive said they expect revenue to grow next year.", evidence=evidence)
+    assert said.claims[0].supported
+    stated = verify_grounding(route="rag", answer="Revenue will grow by ten percent next year.", evidence=evidence)
+    assert not stated.claims[0].supported
+
+
+@pytest.mark.parametrize(
+    ("claim", "contradicted"),
+    [
+        ("Long-term memory is on by default.", True),
+        ("Long-term memory is turned on by default.", True),
+        ("Long-term memory is off by default.", False),
+        ("Long-term memory is not on by default.", False),
+    ],
+)
+def test_on_and_off_by_default_mean_enabled_and_disabled(claim, contradicted):
+    notes = "- source=docs/memory.md, page=1, hybrid=0.03: Long-term memory is disabled by default."
+    result = verify_grounding(route="rag", answer=claim, evidence=evidence_from_state({"rag_notes": notes}))
+    assert bool(result.claims[0].contradiction) is contradicted
