@@ -70,6 +70,12 @@ corrected it. "Not kept for 7 days" agrees with "kept for 35 days", "not allowed
 with "needs approval", and "failed to restore" means "did not restore". A year the claim names may
 come from elsewhere on the same page.
 
+A negation reaches only to the end of its part of the sentence: a comma, a quote, a bracket or a word
+such as "while" or "but" ends it. Opposite words after "when" or "if" ("memory, when it is enabled")
+state a condition, not a fact, and names in code formatting (`GRAPH_WEB_HITL_ENABLED`) state nothing.
+"The assumption that revenue fell is incorrect" is judged by what the evidence says about "revenue
+fell": supported if the evidence contradicts it, contradicted if the evidence states it.
+
 A contradicted claim is never released: it blocks a pass regardless of coverage, and repair removes
 it. Citation markers and retrieval scores (`page=22`, `bm25=6.6`) are ignored as facts.
 
@@ -95,7 +101,61 @@ Limits: an opposite is only found when the claim shares at least half its conten
 evidence sentence ("the co-op had a net loss" is too far from "the net surplus for the year").
 Before/after is deliberately not checked, because "A before B" also reads as "B after A".
 Paraphrased opposites outside the word lists, unit conversions and implicit negation are not
-detected. This is a deterministic heuristic, not entailment.
+detected by these rules. They are a deterministic heuristic, not entailment; the optional meaning
+check below covers part of that gap.
+
+## Optional meaning check
+
+The rules compare words, so they remove some correct paraphrases ("pet snakes are forbidden" for
+"reptiles are not permitted") and accept some wrong claims that reuse the document's words. With
+`GROUNDING_MEANING_CHECK=true`, a small natural language inference model gives a second opinion:
+[`cross-encoder/nli-deberta-v3-xsmall`](https://huggingface.co/cross-encoder/nli-deberta-v3-xsmall)
+(Apache-2.0), run on the CPU with `onnxruntime`. No text leaves the machine.
+
+It is a second opinion and not a replacement because, alone, it rejected about half of the claims the
+rules accept in real answers. It reads the eight evidence sentences closest to the claim and overrules
+the rules in two cases:
+
+- **Keep** a claim the rules found too little wording for, when a sentence implies it (above 0.90).
+- **Block** a claim the rules accepted, when the closest sentence contradicts it (above 0.97) and no
+  sentence supports it (all below 0.50). It is reported as a `meaning` contradiction.
+
+It cannot overrule a contradiction found by the rules or a citation that was not retrieved, and it
+cannot vouch for a figure the evidence does not state. It never blocks a claim because of a table row,
+or a sentence about what the documents do not say. Graph and calculator evidence stays with the rules.
+
+Claims about fictional documents, labelled by their author. The held-out claims cover three new
+documents and were written after the cut-offs were fixed:
+
+| Set | Rules | Rules + model |
+|---|---|---|
+| Held-out: 48 correct claims kept | 30 | 39 |
+| Held-out: 48 wrong claims blocked | 11 | 39 |
+| Tuning: 58 correct claims kept | 41 | 48 |
+| Tuning: 58 wrong claims blocked | 25 | 39 |
+| 173 supported claims in 90 real answers, newly blocked | – | 0 |
+
+In none of these sets did the model block a correct claim the rules kept, or release a wrong one they
+blocked. The claims were written to be hard for the rules, so these are not error rates for ordinary
+answers. The real answers were also used to find the table-row and "documents do not say" exceptions,
+so their 0 is not a held-out result. It changed none of those 90 answers: its benefit is on wrong
+claims they did not contain.
+
+On the 50 live questions of the [answer evaluation](answer-evaluation.md#checker-on-and-off) it made
+no measurable difference (49 of 50 without it, 48 with it, the miss being an unrelated calculator
+slip), which is why it is off by default. It is worth turning on where answers paraphrase the source
+a lot, and it costs about 0.2 seconds an answer.
+
+Checking a claim takes about 0.1 seconds against a short document, and a real answer 0.2 seconds
+(median; the slowest took 1.4) on a laptop CPU. The model file is quantized for x86 processors with AVX2.
+
+```bash
+python scripts/download_meaning_model.py   # once, about 96 MB; pinned version, checksum verified
+python -m evals.meaning_evaluation         # reruns the labelled claims, no API key needed
+```
+
+Then set `GROUNDING_MEANING_CHECK=true`. If the model is missing or fails, the rules decide alone and
+the log says so. The Docker images do not include the model.
 
 ## Streaming checked sentences
 
@@ -105,8 +165,8 @@ sent while verification is on. Instead, as the model writes:
 1. The draft is cut into sentences at the same boundaries the verifier uses
    (`take_complete_sentences`); a fenced code block stays whole until it closes.
 2. Each finished sentence is checked on its own (`fragment_is_supported`): every claim in it must be
-   supported, uncontradicted and cite only retrieved URLs. This check is deterministic and takes
-   milliseconds, so it adds no noticeable delay.
+   supported, uncontradicted and cite only retrieved URLs. The rules take
+   milliseconds; the optional meaning check adds about 0.1 seconds per sentence.
 3. A sentence that passes is sent as a `token` event; one that fails is held back.
 4. The full draft is then verified as before. On `pass` the draft is released; on `repair` the
    held-back sentences are dropped and the rest keeps its layout, so the final message matches what
@@ -126,13 +186,12 @@ GROUNDING_VERIFICATION_ENABLED=true
 GROUNDING_MIN_CLAIM_SCORE=0.22
 GROUNDING_MIN_COVERAGE=0.80
 GROUNDING_FAIL_CLOSED=true
+GROUNDING_MEANING_CHECK=false
 GROUNDING_INTEGRITY_KEY=replace-with-a-dedicated-16-character-minimum-secret
 ```
 
 Start with the checked-in defaults, then tune thresholds on a human-labelled, domain-representative
-claim/evidence holdout. A production implementation should replace or ensemble the hashing baseline
-with a calibrated NLI/cross-encoder or constrained LLM judge, while retaining deterministic URL and
-high-risk policy checks.
+claim/evidence holdout.
 
 ## Evaluation
 

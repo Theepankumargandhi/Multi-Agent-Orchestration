@@ -5,12 +5,18 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import math
 import re
 from collections import Counter
+from dataclasses import replace
 from typing import Literal, Mapping
 
 from pydantic import BaseModel, Field
+
+from agent.meaning import EvidenceSentence, MeaningCheck, Opinion
+
+logger = logging.getLogger(__name__)
 
 GroundingAction = Literal["pass", "repair", "abstain", "not_required"]
 
@@ -127,9 +133,18 @@ def _content_tokens(value: str) -> set[str]:
 _GROUPED_NUMBER_RE = re.compile(r"\b\d{1,3}(?:[\u00a0\u202f\u2009]\d{3})+\b|\b\d{1,3}(?: \d{3}){2,}\b")
 
 
+_BYTES_RE = re.compile(r"bytes?(?![a-z])", re.I)
+
+
 def _numbers(value: str) -> set[str]:
     value = _GROUPED_NUMBER_RE.sub(lambda match: re.sub(r"\D", "", match.group()), _URL_RE.sub(" ", value))
-    return {item.replace(",", "") for item in _NUMBER_RE.findall(value)}
+    numbers = {item.replace(",", "") for item in _NUMBER_RE.findall(value)}
+    # A size in bytes is also that size in MB or GB: `MAX_UPLOAD_BYTES` `10485760` states "10 MB".
+    if _BYTES_RE.search(value):
+        for item in list(numbers):
+            if item.isdigit() and int(item) >= 1 << 20:
+                numbers |= {str(int(item) // unit) for unit in (1 << 20, 1 << 30, 10**6, 10**9) if int(item) % unit == 0}
+    return numbers
 
 
 # A figure the evidence does not state may still follow from two it does: "up 0.48 million" from
@@ -221,19 +236,28 @@ def _negation_words(text: str) -> list[str]:
     return _TOKEN_RE.findall(re.sub(r"\bnot\b([^.;]*?)\bwithout\b", r"\1", normalized))
 
 
+# A negation reaches no further than its own part of a sentence: "the other is not, and the
+# negation governs" does not negate "negation", and "the sentence lacks while it states" not "while".
+_SCOPE_BREAK_RE = re.compile(r"[,;:()\[\]\"\u201c\u201d]|\s[-\u2013\u2014]\s")
+_SCOPE_END_WORDS = {"while", "whereas", "but", "although", "though", "however", "yet", "unless", "if", "when"}
+
+
 def _negation(text: str) -> tuple[bool, set[str]]:
     """Return whether text contains a negation and the words its negations govern."""
-    words = _negation_words(text)
     negated, governed = False, set()
-    for index, word in enumerate(words):
-        # "not only enabled" states that it is enabled.
-        if word not in _NEGATION_CUES or words[index + 1:index + 2] == ["only"]:
-            continue
-        negated = True
-        for following in words[index + 1:index + 4]:
-            if following not in _NEGATION_FILLERS and following not in _NEGATION_CUES:
-                governed.add(following)
-                break
+    for scope in _SCOPE_BREAK_RE.split(text):
+        words = _negation_words(scope)
+        for index, word in enumerate(words):
+            # "not only enabled" states that it is enabled.
+            if word not in _NEGATION_CUES or words[index + 1:index + 2] == ["only"]:
+                continue
+            negated = True
+            for following in words[index + 1:index + 4]:
+                if following in _SCOPE_END_WORDS:
+                    break
+                if following not in _NEGATION_FILLERS and following not in _NEGATION_CUES:
+                    governed.add(following)
+                    break
     return negated, governed
 
 
@@ -361,15 +385,24 @@ _UP_RE = re.compile(r"\bup (?=(?:by |from )?\d)", re.I)
 _DOWN_RE = re.compile(r"\bdown (?=(?:by |from )?\d)", re.I)
 
 
+_CONDITION_WORDS = {"when", "if", "unless", "once", "whether"}
+_IDENTIFIER_RE = re.compile(r"`[^`\s]*[_./][^`\s]*`")
+
+
 def _sides(text: str, left: set[str], right: set[str]) -> set[str]:
     """Which sides of an opposite pair a text states; a negated word states the other side.
 
     "Revenue did not fall" agrees with "revenue rose" and "revenue did not rise" contradicts it.
     """
+    # A name such as `GRAPH_WEB_HITL_ENABLED` or `docs/disabled.md` states nothing; a value such as `true` does.
+    text = _IDENTIFIER_RE.sub(" ", text)
     words = _negation_words(_DOWN_RE.sub("fell ", _UP_RE.sub("rose ", text)))
     sides = set()
     for index, word in enumerate(words):
         if word not in left and word not in right:
+            continue
+        # "Memory, when it is enabled, ..." does not say that memory is enabled.
+        if _CONDITION_WORDS & set(words[max(0, index - 4):index]):
             continue
         # The negation may be a few words back ("no net loss", "did not really fall"), but not across an "and".
         before = words[max(0, index - 3):index]
@@ -447,11 +480,13 @@ class ClaimAssessment(BaseModel):
     support_score: float = 0
     supported: bool = False
     high_risk: bool = False
-    contradiction: Literal["", "numeric", "negation", "opposite"] = ""
+    contradiction: Literal["", "numeric", "negation", "opposite", "meaning"] = ""
     # The evidence that states the opposite, so a reader can see why the claim was blocked.
     contradiction_evidence_id: str = ""
     # The claim gives a reason ("because ...") that no qualifying evidence states.
     unsupported_reason: bool = False
+    # "meaning" when the optional model overruled the rules.
+    decided_by: Literal["rules", "meaning"] = "rules"
     citation_urls: list[str] = Field(default_factory=list)
     invalid_citation_urls: list[str] = Field(default_factory=list)
 
@@ -517,6 +552,10 @@ def evidence_from_state(state: Mapping[str, object]) -> list[EvidenceItem]:
     return evidence
 
 
+# "Therefore, I cannot provide the figure" is as much a non-claim as "I cannot provide the figure".
+_CONNECTIVE_RE = re.compile(r"^(?:therefore|so|thus|hence|unfortunately|however|as a result|in short),?\s+", re.I)
+
+
 def extract_claims(answer: str) -> list[str]:
     clean = re.sub(r"```.*?```", "", answer or "", flags=re.DOTALL)
     claims: list[str] = []
@@ -525,7 +564,7 @@ def extract_claims(answer: str) -> list[str]:
         claim = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", fragment).strip()
         if not claim or len(claim) < 12 or claim.endswith("?"):
             continue
-        if claim.casefold().startswith(_NON_CLAIM_PREFIXES):
+        if _CONNECTIVE_RE.sub("", claim).casefold().startswith(_NON_CLAIM_PREFIXES):
             continue
         if not re.search(r"[A-Za-z]", claim):
             continue
@@ -543,6 +582,125 @@ def _support_score(claim: str, evidence: EvidenceItem) -> float:
     return min(1.0, 0.7 * lexical + 0.3 * semantic)
 
 
+_EVIDENCE_LABEL_RE = re.compile(
+    r"^[-\s]*(?:source=[^,\s]+,?\s*)?(?:page=\d+,?\s*)?(?:\w+=[\d.]+[:,]?\s*)*(?:(?:Snippet|Date):\s*)?"
+)
+_SOURCE_RE = re.compile(r"\bsource=([^,\s]+)")
+# "The documents do not give a reason" is about the evidence, so no sentence in it can contradict it.
+_ABOUT_EVIDENCE_RE = re.compile(
+    r"^\s*(?:i['\u2019]m sorry|sorry|unfortunately)\b"
+    r"|(?:\b(?:not|no|never|cannot|without)\b|n['\u2019]t\b)[^.]*"
+    r"\b(?:reasons?|information|details?|evidence|mention\w*|stated?|says?|specif\w+|provided?|given|indicat\w+)\b",
+    re.I,
+)
+
+
+def _evidence_sentences(evidence: list[EvidenceItem]) -> list[EvidenceSentence]:
+    """Each prose sentence of the evidence, alone and joined with the next, under its document's title."""
+    found: dict[EvidenceSentence, None] = {}
+    for item in evidence:
+        # Graph edges and sums are not sentences.
+        if item.source_type not in {"rag", "web"}:
+            continue
+        source = _SOURCE_RE.search(item.text)
+        title = re.sub(r"[_\-/]+", " ", re.sub(r"\.\w+$", "", source.group(1).split("/")[-1])) if source else ""
+        texts = [
+            _EVIDENCE_LABEL_RE.sub("", sentence).strip()
+            for sentence in _sentences(item.text) if not _URL_RE.search(sentence)
+        ]
+        texts = [text for text in texts if len(text) > 8]
+        for text in [*texts, *(f"{first} {second}" for first, second in zip(texts, texts[1:]))]:
+            found[EvidenceSentence(item.evidence_id, title, text)] = None
+    return list(found)
+
+
+def _second_opinion(claim: str, evidence: list[EvidenceItem], meaning: MeaningCheck) -> Opinion | None:
+    words = _content_tokens(claim) | _numbers(claim)
+
+    def closeness(item: EvidenceSentence) -> float:
+        # Of two sentences that share the same words with the claim, the shorter one is closer.
+        return len(words & (_content_tokens(item.text) | _numbers(item.text))) / (1 + 0.002 * len(item.text))
+
+    sentences = sorted(_evidence_sentences(evidence), key=closeness, reverse=True)
+    try:
+        opinion = meaning(claim, sentences)
+        # The model misreads table rows as denials, so a row may back a claim but never block one.
+        if opinion and sentences[0].text.count("|") >= 2:
+            opinion = replace(opinion, contradiction=0.0)
+        return opinion
+    except Exception as exc:
+        logger.warning("meaning_check_failed error_type=%s", type(exc).__name__)
+        return None
+
+
+def _apply_second_opinion(
+    assessment: ClaimAssessment, evidence: list[EvidenceItem], meaning: MeaningCheck
+) -> ClaimAssessment:
+    """Let the model overrule the rules where it is very sure and they are known to be weak.
+
+    It may accept a claim the rules found too little shared wording for, or block one they accepted.
+    It never overrules a contradiction the rules found or a citation that was not retrieved, and never
+    vouches for a figure the evidence does not state: the rules are better with negation and numbers.
+    """
+    if assessment.contradiction or assessment.invalid_citation_urls:
+        return assessment
+    claim = _CITATION_MARKER_RE.sub(" ", _MARKDOWN_LINK_RE.sub(" ", assessment.claim))
+    if assessment.supported:
+        if _ABOUT_EVIDENCE_RE.search(claim):
+            return assessment
+    elif not _numbers(claim) <= {number for item in evidence for number in _numbers(item.text)}:
+        return assessment
+    opinion = _second_opinion(claim, evidence, meaning)
+    if opinion is None:
+        return assessment
+    if assessment.supported and opinion.vetoes:
+        return assessment.model_copy(update={
+            "supported": False,
+            "contradiction": "meaning",
+            "contradiction_evidence_id": opinion.contradiction_evidence_id,
+            "decided_by": "meaning",
+        })
+    if not assessment.supported and opinion.rescues:
+        return assessment.model_copy(update={
+            "supported": True,
+            "unsupported_reason": False,
+            "best_evidence_id": opinion.entailment_evidence_id,
+            "decided_by": "meaning",
+        })
+    return assessment
+
+
+# "The assumption that revenue fell is incorrect" is true when the evidence contradicts "revenue fell".
+_REJECTION_RE = re.compile(
+    r"^(?:(?:however|in fact|actually|but),?\s+)?(?:the|your|this|that)\s+"
+    r"(?:assumption|premise|claim|idea|statement|suggestion|notion|belief)\s+that\s+(?P<inner>.+?)\s+"
+    r"(?:is|was|are|were)\s+(?:not\s+(?:correct|true|accurate|right)|incorrect|wrong|false|inaccurate|mistaken"
+    r"|untrue)\b",
+    re.I,
+)
+
+
+def _assess_rejection(
+    index: int, claim: str, evidence: list[EvidenceItem], allowed_urls: set[str], policy: GroundingPolicy,
+    integrity_key: bytes | None, meaning: MeaningCheck | None,
+) -> ClaimAssessment | None:
+    """Judge a claim that rejects an assumption by what the evidence says about the assumption."""
+    match = _REJECTION_RE.match(re.sub(r"\*\*|`", "", _CITATION_MARKER_RE.sub(" ", claim)).strip())
+    if not match:
+        return None
+    inner = _assess_claim(index, match.group("inner"), evidence, allowed_urls, policy, integrity_key, meaning)
+    if inner.contradiction:
+        update = {"supported": not _MARKDOWN_LINK_RE.findall(claim) or not inner.invalid_citation_urls,
+                  "contradiction": "", "best_evidence_id": inner.contradiction_evidence_id,
+                  "contradiction_evidence_id": "", "unsupported_reason": False}
+    elif inner.supported:
+        # The evidence states what the claim calls wrong.
+        update = {"supported": False, "contradiction": "negation", "contradiction_evidence_id": inner.best_evidence_id}
+    else:
+        return None
+    return inner.model_copy(update={**update, "claim": claim, "claim_fingerprint": _fingerprint(claim, integrity_key)})
+
+
 def _assess_claim(
     index: int,
     claim: str,
@@ -550,7 +708,11 @@ def _assess_claim(
     allowed_urls: set[str],
     policy: GroundingPolicy,
     integrity_key: bytes | None = None,
+    meaning: MeaningCheck | None = None,
 ) -> ClaimAssessment:
+    rejection = _assess_rejection(index, claim, evidence, allowed_urls, policy, integrity_key, meaning)
+    if rejection is not None:
+        return rejection
     scored = sorted(
         ((item, _support_score(claim, item)) for item in evidence),
         key=lambda pair: (-pair[1], pair[0].evidence_id),
@@ -575,7 +737,7 @@ def _assess_claim(
     )
     unsupported_reason = not any(_reason_supported(claim, item.text) for item, score in scored if score >= threshold)
     supported = best_score >= threshold and not claim_invalid and not contradiction and not unsupported_reason
-    return ClaimAssessment(
+    assessment = ClaimAssessment(
         claim_index=index,
         claim=claim,
         claim_fingerprint=_fingerprint(claim, integrity_key),
@@ -589,6 +751,7 @@ def _assess_claim(
         citation_urls=claim_urls,
         invalid_citation_urls=claim_invalid,
     )
+    return _apply_second_opinion(assessment, evidence, meaning) if meaning else assessment
 
 
 def take_complete_sentences(buffer: str) -> tuple[list[str], str]:
@@ -617,6 +780,7 @@ def fragment_is_supported(
     fragment: str,
     evidence: list[EvidenceItem],
     policy: GroundingPolicy | None = None,
+    meaning: MeaningCheck | None = None,
 ) -> bool:
     """Whether part of a draft may be shown before the full answer is verified.
 
@@ -626,7 +790,7 @@ def fragment_is_supported(
     policy = policy or GroundingPolicy()
     allowed_urls = {url for item in evidence for url in item.urls}
     return all(
-        _assess_claim(index, claim, evidence, allowed_urls, policy).supported
+        _assess_claim(index, claim, evidence, allowed_urls, policy, meaning=meaning).supported
         for index, claim in enumerate(extract_claims(fragment))
     )
 
@@ -638,7 +802,9 @@ def verify_grounding(
     evidence: list[EvidenceItem],
     policy: GroundingPolicy | None = None,
     integrity_key: bytes | None = None,
+    meaning: MeaningCheck | None = None,
 ) -> GroundingReport:
+    """Check every claim of an answer. `meaning` adds the optional model's second opinion."""
     policy = policy or GroundingPolicy()
     normalized_route = (route or "general").casefold()
     required = normalized_route in policy.required_routes
@@ -673,7 +839,7 @@ def verify_grounding(
         sum(url in allowed_urls for url in cited_urls) / len(cited_urls) if cited_urls else 1.0
     )
     assessments = [
-        _assess_claim(index, claim, evidence, allowed_urls, policy, integrity_key)
+        _assess_claim(index, claim, evidence, allowed_urls, policy, integrity_key, meaning)
         for index, claim in enumerate(claims)
     ]
 
@@ -704,7 +870,7 @@ def verify_grounding(
         )
     confidence = max(0.0, min(1.0, coverage * citation_precision))
     report = GroundingReport(
-        policy_version=policy.version,
+        policy_version=policy.version + ("+meaning" if meaning else ""),
         route=normalized_route,
         verification_required=True,
         passed=passed,

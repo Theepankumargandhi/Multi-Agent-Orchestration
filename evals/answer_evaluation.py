@@ -7,8 +7,10 @@ can know the answers from training), then asks every question in evals/datasets/
 
     python -m evals.answer_evaluation --output data/evaluations/answers/latest.json
 
-It reads GROQ_API_KEY from the environment or .env and makes about 150 model calls; --delay
-spaces the questions out to stay inside Groq's free-tier rate limits.
+It reads GROQ_API_KEY from the environment or .env and makes about 100 model calls; --delay
+spaces the questions out to stay inside Groq's free-tier rate limits. With --provider openai it
+uses OPENAI_API_KEY instead, for every call (gpt-4o-mini cost about $0.02 for all 50 questions in
+December 2026). --checker off|rules|meaning compares the claim check's settings on the same questions.
 
 Scoring is deterministic and conservative, so it can be read and argued with:
 - answer: every expected fact (a regex group) appears, and nothing was refused or paused;
@@ -63,10 +65,19 @@ _ABSTAIN_RE = re.compile(
 )
 
 
-def configure_environment(store_dir: Path) -> None:
-    """Point the agent at a temporary store; the agent reads these settings when imported."""
+CHECKERS = ("off", "rules", "meaning")
+
+
+def configure_environment(store_dir: Path, provider: str = "groq", checker: str = "rules") -> None:
+    """Point the agent at a temporary store; the agent reads these settings when imported.
+
+    provider "openai" sends every model call to OpenAI, the safety check included. checker picks the
+    claim check: off, the rules, or the rules with the meaning model's second opinion.
+    """
     from dotenv import load_dotenv
 
+    if provider == "openai":
+        os.environ["GROQ_API_KEY"] = ""  # this process only; an empty value also stops .env setting it
     load_dotenv(ROOT / ".env", override=False)
     os.environ.update(
         {
@@ -75,7 +86,8 @@ def configure_environment(store_dir: Path) -> None:
             "CHROMA_PERSIST_DIR": str(store_dir / "chroma_db"),
             "LOCAL_RAG_DB_PATH": str(store_dir / "local_rag.db"),
             "GRAPH_RAG_ENABLED": "false",
-            "GROUNDING_VERIFICATION_ENABLED": "true",
+            "GROUNDING_VERIFICATION_ENABLED": "false" if checker == "off" else "true",
+            "GROUNDING_MEANING_CHECK": "true" if checker == "meaning" else "false",
             "CACHE_USE_REDIS": "false",
             "AGENT_MEMORY_ENABLED": "false",
             "MCP_TOOLS_ENABLED": "false",
@@ -304,6 +316,28 @@ def markdown(summary: dict, results: list[dict], model: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def add_run_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--provider", choices=["groq", "openai"], default="groq",
+                        help="Where every model call goes (default groq).")
+    parser.add_argument("--checker", choices=CHECKERS, default="rules",
+                        help="Claim check: off, rules (default), or rules plus the meaning model.")
+
+
+def check_provider(args: argparse.Namespace) -> str | None:
+    """Stop early when the chosen provider has no key; return the chat model to use."""
+    key = "OPENAI_API_KEY" if args.provider == "openai" else "GROQ_API_KEY"
+    if not os.getenv(key):
+        sys.exit(f"Set {key} in the environment or .env.")
+    if args.checker == "meaning":
+        from agent.meaning import load_meaning_model
+
+        if load_meaning_model() is None:
+            sys.exit("The meaning model is not installed: run python scripts/download_meaning_model.py")
+    if args.provider == "openai":
+        return args.model or os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+    return args.model
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", default="data/evaluations/answers/latest.json")
@@ -311,6 +345,7 @@ def main() -> None:
     parser.add_argument("--only", help="Comma-separated question ids or categories to run.")
     parser.add_argument("--model", help="Chat model id (default: the configured Groq chat model).")
     parser.add_argument("--delay", type=float, default=4.0, help="Seconds between questions.")
+    add_run_options(parser)
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -321,9 +356,8 @@ def main() -> None:
         cases = [case for case in cases if case["id"] in wanted or case["category"] in wanted]
 
     with tempfile.TemporaryDirectory(prefix="citeright-answer-eval-", ignore_cleanup_errors=True) as store_dir:
-        configure_environment(Path(store_dir))
-        if not (os.getenv("GROQ_API_KEY") or os.getenv("OPENAI_API_KEY")):
-            sys.exit("Set GROQ_API_KEY (or OPENAI_API_KEY) in the environment or .env.")
+        configure_environment(Path(store_dir), args.provider, args.checker)
+        args.model = check_provider(args)
         store = build_store()
         print(f"Indexed {store['docs']} docs ({store['doc_chunks']} chunks) and uploaded "
               f"{store['upload']} ({store['upload_pages']} pages).", flush=True)
@@ -335,8 +369,9 @@ def main() -> None:
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps({"model": model, "summary": summary, "results": results}, indent=2), encoding="utf-8")
-    report = markdown(summary, results, model)
+    settings = {"model": model, "provider": args.provider, "checker": args.checker}
+    output.write_text(json.dumps({**settings, "summary": summary, "results": results}, indent=2), encoding="utf-8")
+    report = markdown(summary, results, f"{model}` · checker `{args.checker}")
     if args.markdown:
         Path(args.markdown).write_text(report, encoding="utf-8")
     print("\n" + report)

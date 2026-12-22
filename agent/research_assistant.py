@@ -31,6 +31,7 @@ from agent.knowledge_graph import query_knowledge_graph
 from agent.llama_guard import LlamaGuardOutput, SafetyAssessment, llama_guard
 from agent.local_rag import LOCAL_UPLOAD_OWNER, init_local_knowledge_store, search_local_knowledge
 from agent.mcp_client import mcp_calculator, mcp_web_search
+from agent.meaning import configured_meaning_check
 from agent.memory import extract_memory_candidates, get_memory_store
 from agent.tools import perform_web_search
 
@@ -359,6 +360,7 @@ async def _stream_verified_answer(
     """
     evidence = evidence_from_state(state)
     policy = _grounding_policy()
+    meaning = await asyncio.to_thread(configured_meaning_check)
     runnable = _prompt_runnable(system, user, _get_model(config))
     draft = ""
     pending = ""
@@ -368,9 +370,10 @@ async def _stream_verified_answer(
         pending += text
         sentences, pending = take_complete_sentences(pending)
         for sentence in sentences:
-            if fragment_is_supported(sentence, evidence, policy):
+            # In a thread: the optional meaning model takes a few tenths of a second per sentence.
+            if await asyncio.to_thread(fragment_is_supported, sentence, evidence, policy, meaning):
                 await _release_verified_text(sentence, config)
-    if pending.strip() and fragment_is_supported(pending, evidence, policy):
+    if pending.strip() and await asyncio.to_thread(fragment_is_supported, pending, evidence, policy, meaning):
         await _release_verified_text(pending, config)
     return draft.strip()
 
@@ -1854,6 +1857,7 @@ async def grounding_verifier_agent(state: AgentState, config: RunnableConfig):
             evidence=evidence,
             policy=_grounding_policy(),
             integrity_key=GROUNDING_INTEGRITY_KEY,
+            meaning=await asyncio.to_thread(configured_meaning_check),
         )
     except Exception as exc:
         logger.warning("grounding_verification_failed error_type=%s", type(exc).__name__)
