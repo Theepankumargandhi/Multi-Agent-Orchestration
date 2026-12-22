@@ -33,6 +33,7 @@ from agent.local_rag import LOCAL_UPLOAD_OWNER, init_local_knowledge_store, sear
 from agent.mcp_client import mcp_calculator, mcp_web_search
 from agent.meaning import configured_meaning_check
 from agent.memory import extract_memory_candidates, get_memory_store
+from agent.second_look import REWRITE_INSTRUCTIONS, build_second_look, rejected_sentences, rewrite_prompt
 from agent.tools import perform_web_search
 
 logger = logging.getLogger("citeright.research")
@@ -88,6 +89,7 @@ class AgentState(MessagesState):
     grounding_action: str
     evidence_quality_report: dict
     adjudicated_evidence: list[dict]
+    second_look: dict
 
 
 def _format_agent_trace_summary(
@@ -182,6 +184,8 @@ GROUNDING_FAIL_CLOSED = os.getenv("GROUNDING_FAIL_CLOSED", "true").strip().lower
     "1", "true", "yes", "on"
 }
 GROUNDING_INTEGRITY_KEY = os.getenv("GROUNDING_INTEGRITY_KEY", "").encode() or None
+# Search again for sentences the check rejected, then rewrite and recheck (agent/second_look.py).
+GROUNDING_SECOND_LOOK = os.getenv("GROUNDING_SECOND_LOOK", "false").strip().lower() in {"1", "true", "yes", "on"}
 EVIDENCE_QUALITY_ENABLED = os.getenv(
     "EVIDENCE_QUALITY_ENABLED", "false"
 ).strip().lower() in {"1", "true", "yes", "on"}
@@ -1838,12 +1842,29 @@ def _next_node_after_response(state: AgentState) -> str:
     )
 
 
-def _next_node_after_grounding(state: AgentState) -> str:
+def _second_look_needed(state: AgentState) -> bool:
+    """Only answers from documents, where searching again is free and needs no approval.
+
+    Adjudicated evidence (EVIDENCE_QUALITY_ENABLED) replaces the raw passages, so new passages
+    would not count; the second look is skipped there.
+    """
+    report = state.get("grounding_report") or {}
     return (
-        "evaluation_agent"
-        if state.get("grounding_action") in {"pass", "not_required"}
-        else "grounding_repair_agent"
+        GROUNDING_SECOND_LOOK
+        and str(state.get("route") or "") in {"rag", "hybrid", "kg"}
+        and not state.get("evidence_quality_report")
+        and bool(rejected_sentences(report))
     )
+
+
+def _next_node_after_grounding(state: AgentState) -> str:
+    if state.get("grounding_action") in {"pass", "not_required"}:
+        return "evaluation_agent"
+    return "second_look_agent" if _second_look_needed(state) else "grounding_repair_agent"
+
+
+def _next_node_after_second_look(state: AgentState) -> str:
+    return "evaluation_agent" if state.get("grounding_action") == "pass" else "grounding_repair_agent"
 
 
 async def grounding_verifier_agent(state: AgentState, config: RunnableConfig):
@@ -1870,9 +1891,76 @@ async def grounding_verifier_agent(state: AgentState, config: RunnableConfig):
         "grounding_report": report.model_dump(mode="json"),
         "grounding_confidence": report.confidence,
         "grounding_action": report.action,
+        "second_look": {},
     }
     if update["grounding_action"] in {"pass", "not_required"}:
         update["messages"] = [AIMessage(content=final)]
+    return update
+
+
+async def second_look_agent(state: AgentState, config: RunnableConfig):
+    """Run the second-look subagent on the rejected sentences; keep its rewrite only if it checks out better."""
+    route = str(state.get("route") or "rag")
+    owner = str((config.get("configurable") or {}).get("user_id") or "").strip() or LOCAL_UPLOAD_OWNER
+    report = state.get("grounding_report") or {}
+    rejected = rejected_sentences(report)
+    meaning = await asyncio.to_thread(configured_meaning_check)
+
+    def search(sentence: str) -> list[str]:
+        notes = search_local_knowledge(sentence, limit=RAG_PASSAGES, owner=owner)
+        notes = notes[0] if isinstance(notes, tuple) else notes
+        return [line for line in str(notes or "").splitlines() if line.startswith("- ")]
+
+    async def rewrite(draft: str, question: str, sentences: list[str], notes: str) -> str:
+        system = _base_instructions() + "\n\n" + REWRITE_INSTRUCTIONS
+        return await _call_llm(system, rewrite_prompt(draft, question, sentences, notes), config)
+
+    def verify(answer: str, notes: str) -> GroundingReport:
+        return verify_grounding(
+            route=route,
+            answer=answer,
+            evidence=evidence_from_state({**state, "rag_notes": notes}),
+            policy=_grounding_policy(),
+            integrity_key=GROUNDING_INTEGRITY_KEY,
+            meaning=meaning,
+        )
+
+    try:
+        result = await build_second_look(search, rewrite, verify).ainvoke(
+            {
+                "question": _strip_local_prefix(_active_query(state)),
+                "draft": state.get("final_response") or "",
+                "rejected": rejected,
+                "notes": state.get("rag_notes") or "",
+                "original": report,
+            },
+            _internal_call_config(config),
+        )
+    except Exception as exc:
+        logger.warning("second_look_failed error_type=%s", type(exc).__name__)
+        return {"second_look": {"outcome": "error", "sentences": len(rejected)}}
+    summary = {
+        "outcome": result.get("outcome") or "",
+        "sentences": len(rejected),
+        "new_passages": len(result.get("new_passages") or []),
+        "supported_before": int(report.get("supported_claims") or 0),
+    }
+    if summary["outcome"] != "revised":
+        return {"second_look": summary}
+    new_report = result["report"]
+    revised = _finalize_user_output(result["revised"])
+    source_meta = " | ".join(item for item in ((state.get("answer_source_meta") or "").strip(), "second_look:revised") if item)
+    update = {
+        "second_look": {**summary, "supported_after": int(new_report.get("supported_claims") or 0)},
+        "rag_notes": result["notes"],
+        "final_response": revised,
+        "answer_source_meta": source_meta,
+        "grounding_report": new_report,
+        "grounding_confidence": new_report.get("confidence", 0.0),
+        "grounding_action": new_report.get("action", "abstain"),
+    }
+    if update["grounding_action"] == "pass":
+        update["messages"] = [AIMessage(content=revised)]
     return update
 
 
@@ -2061,6 +2149,7 @@ def build_research_assistant(checkpointer=None):
         "grounding_verifier_agent",
         _with_agent_trace("grounding_verifier_agent", grounding_verifier_agent),
     )
+    graph.add_node("second_look_agent", _with_agent_trace("second_look_agent", second_look_agent))
     graph.add_node(
         "grounding_repair_agent",
         _with_agent_trace("grounding_repair_agent", grounding_repair_agent),
@@ -2143,6 +2232,15 @@ def build_research_assistant(checkpointer=None):
     graph.add_conditional_edges(
         "grounding_verifier_agent",
         _next_node_after_grounding,
+        {
+            "second_look_agent": "second_look_agent",
+            "grounding_repair_agent": "grounding_repair_agent",
+            "evaluation_agent": "evaluation_agent",
+        },
+    )
+    graph.add_conditional_edges(
+        "second_look_agent",
+        _next_node_after_second_look,
         {
             "grounding_repair_agent": "grounding_repair_agent",
             "evaluation_agent": "evaluation_agent",

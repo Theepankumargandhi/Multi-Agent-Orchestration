@@ -1164,7 +1164,8 @@ def _record_agent_result(state: Dict[str, Any], outcome: str) -> None:
         "safety_agent", "memory_retrieval_agent", "intent_router_agent", "clarification_agent", "query_rewriter_agent",
         "recency_guard_agent", "web_hitl_gate_agent", "web_search_agent", "knowledge_graph_agent",
         "rag_agent", "math_agent", "response_agent", "grounding_verifier_agent",
-        "evidence_adjudication_agent", "grounding_repair_agent", "evaluation_agent", "memory_write_agent",
+        "evidence_adjudication_agent", "second_look_agent", "grounding_repair_agent", "evaluation_agent",
+        "memory_write_agent",
     }
     for node, duration_ms in (state.get("agent_latency_ms") or {}).items():
         if node not in allowed_nodes:
