@@ -14,6 +14,7 @@ type RequestOptions = {
   method?: string;
   body?: unknown;
   signal?: AbortSignal;
+  timeoutMs?: number;
 };
 async function readJSONText(response: Response): Promise<string> {
   if (!response.body) throw new Error('The service returned an empty response.');
@@ -118,7 +119,7 @@ export class ApiClient {
     return response;
   }
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    return readJSON<T>(await this.response(path, options));
+    return readJSON<T>(await this.response(path, options, options.timeoutMs));
   }
   async upload(file: File, signal?: AbortSignal): Promise<UploadedDocument> {
     // The service cites files as "source=<name>", so send a name without spaces or punctuation.

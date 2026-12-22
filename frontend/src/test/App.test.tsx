@@ -4,7 +4,13 @@ import { describe, it, expect, vi } from 'vitest';
 import App from '../App';
 
 function server(
-  options: { webApproval?: boolean; uploads?: boolean; answer?: string; demo?: boolean } = {},
+  options: {
+    webApproval?: boolean;
+    uploads?: boolean;
+    answer?: string;
+    demo?: boolean;
+    check?: boolean;
+  } = {},
 ) {
   const calls: { path: string; init?: RequestInit }[] = [];
   let streams = 0;
@@ -19,10 +25,39 @@ function server(
     if (path === '/api/capabilities')
       return json({
         models: [{ id: 'authored-model', label: 'Authored test model' }],
-        features: { user_authentication: true, document_upload: Boolean(options.uploads) },
+        features: {
+          user_authentication: true,
+          document_upload: Boolean(options.uploads),
+          answer_check: Boolean(options.check),
+        },
         ...(options.demo && { demo: { enabled: true, questions_per_hour: 15, max_documents: 3 } }),
       });
     if (path === '/api/documents') return json({ count: 0, documents: [] });
+    if (path === '/api/check')
+      return json({
+        verdict: 'partly_supported',
+        total_claims: 2,
+        supported_claims: 1,
+        contradicted_claims: 1,
+        skipped_claims: 0,
+        claims: [
+          {
+            claim: 'Revenue rose 11 percent.',
+            status: 'supported',
+            contradiction: null,
+            unsupported_reason: false,
+            evidence: { source: 'report.pdf', page: 3, text: 'Revenue rose 11 percent in 2025.' },
+          },
+          {
+            claim: 'The pier was closed for 11 days.',
+            status: 'contradicted',
+            contradiction: 'numeric',
+            unsupported_reason: false,
+            evidence: { source: 'report.pdf', page: 4, text: 'The pier was closed for 6 days.' },
+          },
+        ],
+        verified_answer: 'Revenue rose 11 percent.',
+      });
     if (path.startsWith('/api/documents?file_name='))
       return json({
         document_id: 'a'.repeat(64),
@@ -131,6 +166,39 @@ describe('CiteRight UI (authored HTTP responses, no provider)', () => {
     expect(bodies).toHaveLength(2);
     expect(bodies[1].message).toBe('approve');
     expect(bodies[1].thread_id).toBe(bodies[0].thread_id);
+  });
+  it('checks a pasted answer and keeps the conversation when switching pages', async () => {
+    const calls = server({ check: true });
+    const user = await login();
+    await user.type(screen.getByLabelText('Your question'), 'Show the evidence');
+    await user.click(screen.getByRole('button', { name: /Send question/ }));
+    await screen.findByText('<script>untrusted</script>');
+
+    await user.click(screen.getByRole('button', { name: 'Check an answer' }));
+    await user.type(
+      screen.getByLabelText('Answer to check'),
+      'Revenue rose 11 percent. The pier was closed for 11 days.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Check against my documents' }));
+    expect(await screen.findByText('Contradicted')).toBeTruthy();
+    expect(screen.getByText('Your documents give a different figure.')).toBeTruthy();
+    expect(screen.getByText('The pier was closed for 6 days.')).toBeTruthy();
+    expect(screen.getByText(/1 of 2 claims supported, 1 contradicted/)).toBeTruthy();
+    const check = calls.find((c) => c.path === '/api/check');
+    expect(JSON.parse(String(check?.init?.body))).toEqual({
+      answer: 'Revenue rose 11 percent. The pier was closed for 11 days.',
+      question: '',
+    });
+    // Checking calls no model.
+    expect(calls.filter((c) => c.path === '/api/stream')).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(screen.getByText('<script>untrusted</script>')).toBeTruthy();
+  });
+  it('hides the check page when the server does not offer it', async () => {
+    server();
+    await login();
+    expect(screen.queryByRole('button', { name: 'Check an answer' })).toBeNull();
   });
   it('shows the cited page when a citation chip is clicked', async () => {
     server({ answer: 'A factory opens in **2026**【source=docs/report.pdf, page=3】.' });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiClient } from './api';
+import { CheckAnswer } from './CheckAnswer';
 import { Research } from './Research';
 import { Badge, Icon, Notice, errorText, isAbort } from './components';
 import type { Capabilities, Session } from './types';
@@ -187,6 +188,8 @@ function Workspace({
     () => new ApiClient(session.access_token, () => logout('Your session expired. Sign in again.')),
     [session],
   );
+  const canCheck = Boolean(capabilities.features.answer_check);
+  const [view, setView] = useState<'ask' | 'check'>('ask');
   useEffect(() => {
     const timer = setTimeout(
       () => logout('Your session expired. Sign in again.'),
@@ -204,6 +207,24 @@ function Workspace({
       </a>
       <aside className="sidebar">
         <Brand />
+        {canCheck && (
+          <nav aria-label="Pages">
+            <button
+              className="nav-item"
+              aria-current={view === 'ask' ? 'page' : undefined}
+              onClick={() => setView('ask')}
+            >
+              <Icon name="research" size={17} /> Ask
+            </button>
+            <button
+              className="nav-item"
+              aria-current={view === 'check' ? 'page' : undefined}
+              onClick={() => setView('check')}
+            >
+              <Icon name="shield" size={17} /> Check an answer
+            </button>
+          </nav>
+        )}
         <div className="sidebar-note">
           <Icon name="shield" size={19} />
           <strong>Checked, not guessed.</strong>
@@ -230,7 +251,15 @@ function Workspace({
       </aside>
       <div className="main-shell">
         <main id="workspace" className="workspace-main">
-          <Research api={api} capabilities={capabilities} />
+          {/* Both stay mounted, so switching pages keeps the conversation and the check. */}
+          <div hidden={view !== 'ask'}>
+            <Research api={api} capabilities={capabilities} />
+          </div>
+          {canCheck && (
+            <div hidden={view !== 'check'}>
+              <CheckAnswer api={api} />
+            </div>
+          )}
         </main>
       </div>
     </div>

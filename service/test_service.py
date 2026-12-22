@@ -297,6 +297,38 @@ def test_documents_are_uploaded_listed_and_deleted_per_user(monkeypatch):
         assert c.get("/documents", headers=alice).json()["count"] == 0
         assert c.delete("/documents/not-an-id", headers=alice).status_code == 404
 
+def test_an_answer_is_checked_against_the_users_own_documents(monkeypatch):
+    from tests.test_document_uploads import FakeStore
+
+    local_rag = importlib.import_module("agent.local_rag")
+    uploads, shared = FakeStore(), FakeStore()
+    monkeypatch.setenv("USE_CHROMA_RAG", "true")
+    monkeypatch.setattr(local_rag, "USE_CHROMA_RAG", True)
+    monkeypatch.setattr(local_rag, "_get_uploads_store", lambda: uploads)
+    monkeypatch.setattr(local_rag, "_get_chroma_store", lambda: shared)
+    monkeypatch.delenv("GROUNDING_MEANING_CHECK", raising=False)
+
+    with client as c:
+        alice = _auth_headers(c, user_id=f"check-alice-{uuid4().hex[:6]}")
+        bob = _auth_headers(c, user_id=f"check-bob-{uuid4().hex[:6]}")
+        report = b"# Results\nRevenue was 4.82 million euro in 2025, up from 4.34 million in 2024.\n"
+        assert c.post("/documents", params={"file_name": "report.md"}, content=report, headers=alice).status_code == 200
+        answer = {"answer": "Revenue was 4.82 million euro in 2025. Revenue was 5.10 million euro in 2025."}
+
+        assert c.post("/check", json=answer).status_code == 401
+        checked = c.post("/check", json=answer, headers=alice).json()
+        assert [claim["status"] for claim in checked["claims"]] == ["supported", "contradicted"]
+        assert checked["claims"][1]["evidence"]["source"] == "report.md"
+        assert checked["verified_answer"].startswith("Revenue was 4.82 million euro in 2025.")
+        assert "5.10" not in checked["verified_answer"]
+        # Bob's documents do not hold the report.
+        assert [claim["status"] for claim in c.post("/check", json=answer, headers=bob).json()["claims"]] == [
+            "unsupported", "unsupported"
+        ]
+        assert c.post("/check", json={"answer": ""}, headers=alice).status_code == 422
+        assert c.post("/check", json={"answer": "x" * 8001}, headers=alice).status_code == 422
+
+
 def test_hitl_web_decision_is_recorded_and_listed():
     with client as c:
         headers = _auth_headers(c, user_id=f"hitl-user-{uuid4().hex[:6]}")

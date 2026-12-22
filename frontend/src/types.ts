@@ -25,4 +25,20 @@ export type Passage = {
   text: string;
   truncated: boolean;
 };
+export type CheckedClaim = {
+  claim: string;
+  status: 'supported' | 'unsupported' | 'contradicted';
+  contradiction: 'numeric' | 'negation' | 'opposite' | 'meaning' | null;
+  unsupported_reason: boolean;
+  evidence: { source: string; page: number | null; text: string } | null;
+};
+export type CheckResult = {
+  verdict: 'supported' | 'partly_supported' | 'not_supported' | 'no_claims';
+  total_claims: number;
+  supported_claims: number;
+  contradicted_claims: number;
+  skipped_claims: number;
+  claims: CheckedClaim[];
+  verified_answer: string;
+};
 export type Thread = { thread_id: string; last_message_preview?: string; message_count?: number };

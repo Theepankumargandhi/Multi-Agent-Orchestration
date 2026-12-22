@@ -26,8 +26,9 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 from langsmith import Client as LangsmithClient
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from pydantic import BaseModel, Field
 
-from agent import build_research_assistant, graph_rag, local_rag, tools
+from agent import answer_check, build_research_assistant, graph_rag, local_rag, tools
 from agent.grounding import GroundingPolicy
 from agent.mcp_client import close_mcp_client
 from agent.memory import (
@@ -989,6 +990,7 @@ async def capabilities():
             "grounding_verification": _env_flag("GROUNDING_VERIFICATION_ENABLED", "false"),
             "evidence_quality": _env_flag("EVIDENCE_QUALITY_ENABLED", "false"),
             "document_upload": _env_flag("USE_CHROMA_RAG", "true"),
+            "answer_check": _env_flag("USE_CHROMA_RAG", "true"),
         },
         "document_upload": {
             "max_bytes": MAX_UPLOAD_BYTES,
@@ -1733,6 +1735,28 @@ async def delete_document(document_id: str, request: Request):
     if not removed:
         raise HTTPException(status_code=404, detail="Document not found")
     return {"document_id": document_id, "chunks_removed": removed}
+
+
+MAX_CHECK_CHARS = 8000
+
+
+class AnswerCheckRequest(BaseModel):
+    answer: str = Field(min_length=1, max_length=MAX_CHECK_CHARS)
+    question: str = Field(default="", max_length=1000)
+
+
+@app.post("/check")
+async def check_answer(body: AnswerCheckRequest, request: Request):
+    """Check an answer from anywhere (another chatbot, a colleague) against the user's documents.
+
+    No language model is called, so it does not count against the demo's question limit.
+    """
+    owner = _upload_owner(request)
+    result = await _run_document_store(
+        answer_check.check_answer, body.answer, body.question, answer_check.search_passages(owner)
+    )
+    logger.info(json.dumps({"event": "answer_checked", "claims": result["total_claims"], "verdict": result["verdict"]}))
+    return result
 
 
 @app.get("/sources/passage")
