@@ -70,6 +70,12 @@ corrected it. "Not kept for 7 days" agrees with "kept for 35 days", "not allowed
 with "needs approval", and "failed to restore" means "did not restore". A year the claim names may
 come from elsewhere on the same page.
 
+A negation reaches only to the end of its part of the sentence: a comma, a quote, a bracket or a word
+such as "while" or "but" ends it. Opposite words after "when" or "if" ("memory, when it is enabled")
+state a condition, not a fact, and names in code formatting (`GRAPH_WEB_HITL_ENABLED`) state nothing.
+"The assumption that revenue fell is incorrect" is judged by what the evidence says about "revenue
+fell": supported if the evidence contradicts it, contradicted if the evidence states it.
+
 A contradicted claim is never released: it blocks a pass regardless of coverage, and repair removes
 it. Citation markers and retrieval scores (`page=22`, `bm25=6.6`) are ignored as facts.
 
@@ -133,7 +139,12 @@ In none of these sets did the model block a correct claim the rules kept, or rel
 blocked. The claims were written to be hard for the rules, so these are not error rates for ordinary
 answers. The real answers were also used to find the table-row and "documents do not say" exceptions,
 so their 0 is not a held-out result. It changed none of those 90 answers: its benefit is on wrong
-claims they did not contain. It has not been measured on live answers yet, which is why it is off.
+claims they did not contain.
+
+On the 50 live questions of the [answer evaluation](answer-evaluation.md#checker-on-and-off) it made
+no measurable difference (49 of 50 without it, 48 with it, the miss being an unrelated calculator
+slip), which is why it is off by default. It is worth turning on where answers paraphrase the source
+a lot, and it costs about 0.2 seconds an answer.
 
 Checking a claim takes about 0.1 seconds against a short document, and a real answer 0.2 seconds
 (median; the slowest took 1.4) on a laptop CPU. The model file is quantized for x86 processors with AVX2.

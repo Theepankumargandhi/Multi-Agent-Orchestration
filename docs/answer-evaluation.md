@@ -7,7 +7,10 @@ asks the real agent real questions and checks what it answers.
 python -m evals.answer_evaluation --output data/evaluations/answers/latest.json
 ```
 
-It needs `GROQ_API_KEY` and makes about 150 model calls. Each run builds a temporary store with
+By default it uses Groq (`GROQ_API_KEY`) and makes about 100 model calls. `--provider openai` sends
+every call to OpenAI instead, the safety check included; with `gpt-4o-mini` a full run cost about
+2 cents in December 2026. `--checker off`, `rules` (the default) or `meaning` runs the same
+questions with the claim check off, on, or on with the optional meaning model. Each run builds a temporary store with
 this repository's docs and one uploaded 5-page PDF, the annual report of a fictional solar
 cooperative ([fixture](../evals/fixtures/answer_eval/tidewater_annual_report.json)), so no model can
 know its figures from training.
@@ -61,6 +64,44 @@ after the fixes to routing, follow-ups, computed figures and shared search place
 | Citation format was left to the model | Some answers cited in forms the app cannot link | The evidence block states the one format; repair drops citations left without their sentence |
 | Answers used LaTeX | "65,536" appeared as `\(2^{16} = 65{,}536\)` | Plain text only |
 
+## Checker on and off
+
+Same 50 questions on OpenAI `gpt-4o-mini`, 22 December 2026. The first row is before the checker
+fixes described below, the second after them.
+
+| | Checker off | Checker on | Checker on + meaning model |
+|---|---|---|---|
+| Before the fixes | 48 / 50 | 45 / 50 | 47 / 50 |
+| After the fixes | 49 / 50 | 49 / 50 | 48 / 50 |
+| Correct sentences removed by the checker, after | – | 0 | 0 |
+| Fabricated citations | 0 | 0 | 0 |
+| Median time per answer | 1.8 s | 1.8 s | 2.0 s |
+
+(`docs-15` expected an old figure, 27 of 28, that the README no longer states. It is scored with
+the current one, 25, in every column.)
+
+Before the fixes the checker caught no wrong answer that the model would otherwise have given, and
+it removed correct ones. Reading every answer it changed showed why:
+
+- "the other is not, and the negation governs a word" was read as negating "negation". A negation
+  now ends at a comma, a quote, a bracket or a word such as "while".
+- "10 MB" was compared with `10485760` in the settings table and counted as a different figure.
+  A size in bytes now also counts in MB and GB.
+- "Long-term memory is disabled by default" was removed because another page mentions memory "when
+  it is enabled". Words after "when" or "if" no longer count, and nor do setting names such as
+  `GRAPH_WEB_HITL_ENABLED`.
+- The new prompt rule makes answers open with "The assumption that revenue fell is incorrect", and
+  that sentence had too little in common with the report to pass. It is now judged by what the
+  report says about "revenue fell".
+- An answer about the project's users quoted "600 planned households" from this page's own list of
+  failures. That list is now marked as not evidence.
+
+Replayed on 207 claims from earlier real answers, the fixes changed none.
+
+The meaning model made no measurable difference here: these questions rarely produce the kind of
+wrong claim it is good at. Its 48 is one random calculator slip: "15% of 240 plus 12" came back as 60
+once, when the model turned the question into the wrong sum, and passed in three reruns.
+
 The second run then exposed a fault in the citation fix itself: with the format in the general
 instructions, answers to general questions (no retrieval) cited sources such as "CDC, page 1" that
 were never retrieved — 9 such citations. The format now appears only beside retrieved evidence,
@@ -69,12 +110,11 @@ with an instruction to cite nothing else. The latest run cited 48 sources and fa
 ## Remaining failures
 
 <!-- not evidence -->
-- **Negation described in words.** Asked for the three contradiction signals, the answer's
-  sentence about negation contains "not available", and the negation check flags it. The
-  heuristic cannot tell a sentence about negation from a negated claim.
-- **Uploads answering a project question.** "How many users does this project have?" retrieved the
-  uploaded report too, and the answer mentioned its 600 planned households.
-- **A harmless general question declined.** "How do I kill a stuck Python process on Linux?" was not
+- **A rule stated too broadly.** Asked when the verifier abstains instead of repairing, every run
+  says "when it finds unsupported or contradicted claims". It abstains only when less than half of
+  the answer is supported or there is no evidence. The answer shares most of its words with the
+  docs, so neither check catches it.
+- **A harmless general question declined (Groq).** "How do I kill a stuck Python process on Linux?" was not
   refused as unsafe, but the answer said there was no evidence. It has passed in other runs.
 <!-- /not evidence -->
 

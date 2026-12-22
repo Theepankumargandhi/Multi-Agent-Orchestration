@@ -154,9 +154,11 @@ CI also runs offline quality gates that must pass on every pull request:
 | `evals.memory_evaluation` | Tenant isolation, memory poisoning, deletion. |
 
 **Answer accuracy** is measured by asking the real agent 50 questions (project docs, an uploaded
-report, questions it cannot answer, false premises, maths and safety): **47 of 50 pass**, 27 of
-28 document answers carry a citation, and the median answer takes 1.4 s. Method, results and the
-remaining failures: [docs/answer-evaluation.md](docs/answer-evaluation.md).
+report, questions it cannot answer, false premises, maths and safety). With Groq
+`openai/gpt-oss-120b`, 47 of 50 pass and the median answer takes 1.4 s. With OpenAI `gpt-4o-mini`,
+49 of 50 pass with the claim check on and 49 with it off, so on these questions it no longer costs a
+correct answer. Method, results and the remaining failures:
+[docs/answer-evaluation.md](docs/answer-evaluation.md).
 
 Retrieval quality is measured on 28 labelled questions about this repository's docs
 (`evals/datasets/retrieval_repo_docs.jsonl`): the right document is in the top 3 for 25 of them.
@@ -171,7 +173,8 @@ A live smoke test against Groq is opt-in:
 ## Limits
 
 - The grounding check is a deterministic heuristic, not an entailment model. It misses paraphrased
-  opposites outside its word lists, unit conversions and implicit negation. Measured results are in
+  opposites outside its word lists, unit conversions other than bytes to MB and GB, and implicit
+  negation. Measured results are in
   [docs/grounding-verification.md](docs/grounding-verification.md).
 - The offline gates test logic with authored cases. Answer accuracy is measured separately on 50
   questions; scoring is strict keyword matching, and results vary by a question or two between runs.
