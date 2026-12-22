@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -33,7 +32,9 @@ from evals.answer_evaluation import (
     HANDBOOK_FIXTURE,
     REPORT_FIXTURE,
     ROOT,
+    add_run_options,
     build_store,
+    check_provider,
     configure_environment,
     judge_text,
     run,
@@ -89,6 +90,7 @@ def main() -> int:
     parser.add_argument("--split", choices=["tuning", "held_out"], help="Run only one split.")
     parser.add_argument("--model", help="Chat model id (default: the configured Groq chat model).")
     parser.add_argument("--delay", type=float, default=4.0, help="Seconds between questions.")
+    add_run_options(parser)
     parser.add_argument("--rescore", type=Path, help="Score saved answers again instead of asking the model.")
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
@@ -102,9 +104,8 @@ def main() -> int:
     cases = [json.loads(line) for line in DATASET.read_text(encoding="utf-8").splitlines() if line.strip()]
     cases = [case for case in cases if args.split in (None, case["split"])]
     with tempfile.TemporaryDirectory(prefix="citeright-premise-eval-", ignore_cleanup_errors=True) as store_dir:
-        configure_environment(Path(store_dir))
-        if not (os.getenv("GROQ_API_KEY") or os.getenv("OPENAI_API_KEY")):
-            sys.exit("Set GROQ_API_KEY (or OPENAI_API_KEY) in the environment or .env.")
+        configure_environment(Path(store_dir), args.provider, args.checker)
+        args.model = check_provider(args)
         build_store((REPORT_FIXTURE, HANDBOOK_FIXTURE))
         results, model = asyncio.run(run(cases, args.model, args.delay))
         from agent import local_rag
@@ -116,7 +117,11 @@ def main() -> int:
     summary = summarize(results)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
-        json.dumps({"model": model, "summary": summary, "results": results}, indent=2), encoding="utf-8"
+        json.dumps(
+            {"model": model, "provider": args.provider, "checker": args.checker, "summary": summary,
+             "results": results},
+            indent=2,
+        ), encoding="utf-8"
     )
     print(json.dumps(summary, indent=2))
     return 0
