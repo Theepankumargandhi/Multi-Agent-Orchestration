@@ -383,6 +383,9 @@ def _part_contradiction(
 # "Revenue was 4.82 million, up 11 percent" says it rose; "up to 10 MB" and "set up" do not.
 _UP_RE = re.compile(r"\bup (?=(?:by |from )?\d)", re.I)
 _DOWN_RE = re.compile(r"\bdown (?=(?:by |from )?\d)", re.I)
+# "On" and "off" mean enabled and disabled only in phrases like these; alone they are too common.
+_ON_RE = re.compile(r"\b(?:(?:turned|switched|toggled)\s+on|on\s+by\s+default)\b", re.I)
+_OFF_RE = re.compile(r"\b(?:(?:turned|switched|toggled)\s+off|off\s+by\s+default)\b", re.I)
 
 
 _CONDITION_WORDS = {"when", "if", "unless", "once", "whether"}
@@ -396,6 +399,7 @@ def _sides(text: str, left: set[str], right: set[str]) -> set[str]:
     """
     # A name such as `GRAPH_WEB_HITL_ENABLED` or `docs/disabled.md` states nothing; a value such as `true` does.
     text = _IDENTIFIER_RE.sub(" ", text)
+    text = _OFF_RE.sub("disabled by default", _ON_RE.sub("enabled by default", text))
     words = _negation_words(_DOWN_RE.sub("fell ", _UP_RE.sub("rose ", text)))
     sides = set()
     for index, word in enumerate(words):
@@ -680,6 +684,60 @@ _REJECTION_RE = re.compile(
 )
 
 
+# A sentence in quotes is an example or someone's words, not what the source states: the docs quote
+# "The pilot was delayed because the supplier went bankrupt" as a claim the checker must reject.
+_QUOTE_MARK_RE = re.compile(r"[\"\u201c\u201d]")
+# A claim about what someone said may rest on the quote.
+_REPORTED_SPEECH_RE = re.compile(
+    r"\b(?:said|says|say|told|wrote|writes|quoted|quotes|stated|states|according to|in (?:his|her|their) words)\b",
+    re.I,
+)
+
+
+def _quoted_spans(text: str, start: int) -> list[tuple[int, int]]:
+    """Spans of quoted sentences (four words or more) in `text`, scanning from `start`.
+
+    A passage is a slice of a document, so it can begin or end inside a quote: a closing mark
+    before any opening one closes a quote that began before the slice, and an opening mark that
+    is never closed runs to the end.
+    """
+    spans: list[tuple[int, int]] = []
+    opened: int | None = None
+    first = True
+    for mark in _QUOTE_MARK_RE.finditer(text, start):
+        i, char = mark.start(), mark[0]
+        before = text[i - 1] if i > start else " "
+        after = text[i + 1] if i + 1 < len(text) else " "
+        if char == "\u201c" or (char == '"' and (before.isspace() or before in "([{:") and not after.isspace()):
+            opened = i
+        elif opened is not None:
+            if len(text[opened + 1 : i].split()) >= 4:
+                spans.append((opened, i + 1))
+            opened = None
+        elif first and not before.isdigit():
+            # The slice began inside a quote; only when the text before reads as part of one sentence.
+            head = text[start:i]
+            if len(head) <= 300 and not re.search(r"[.!?]\s", head):
+                spans.append((start, i + 1))
+        first = False
+    if opened is not None and len(text[opened + 1 :].split()) >= 4:
+        spans.append((opened, len(text)))
+    return spans
+
+
+def _without_quotes(item: EvidenceItem) -> EvidenceItem:
+    label = _EVIDENCE_LABEL_RE.match(item.text)
+    spans = _quoted_spans(item.text, label.end() if label else 0)
+    if not spans:
+        return item
+    text, last = [], 0
+    for begin, end in spans:
+        text.append(item.text[last:begin])
+        last = end
+    text.append(item.text[last:])
+    return item.model_copy(update={"text": " ".join(text)})
+
+
 def _assess_rejection(
     index: int, claim: str, evidence: list[EvidenceItem], allowed_urls: set[str], policy: GroundingPolicy,
     integrity_key: bytes | None, meaning: MeaningCheck | None,
@@ -713,6 +771,9 @@ def _assess_claim(
     rejection = _assess_rejection(index, claim, evidence, allowed_urls, policy, integrity_key, meaning)
     if rejection is not None:
         return rejection
+    # "The documents do not say X" stays judged as before; only claims about the world lose the quotes.
+    if not _REPORTED_SPEECH_RE.search(claim) and not _ABOUT_EVIDENCE_RE.search(claim):
+        evidence = [_without_quotes(item) for item in evidence]
     scored = sorted(
         ((item, _support_score(claim, item)) for item in evidence),
         key=lambda pair: (-pair[1], pair[0].evidence_id),

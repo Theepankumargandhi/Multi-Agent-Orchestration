@@ -73,6 +73,18 @@ come from elsewhere on the same page.
 A negation reaches only to the end of its part of the sentence: a comma, a quote, a bracket or a word
 such as "while" or "but" ends it. Opposite words after "when" or "if" ("memory, when it is enabled")
 state a condition, not a fact, and names in code formatting (`GRAPH_WEB_HITL_ENABLED`) state nothing.
+"On by default", "turned off" and "switched on" count as enabled and disabled; "on" and "off" on
+their own do not, because they mostly mean something else ("on page 3").
+
+**Quoted sentences.** A sentence in quotation marks in a source is an example or someone's words,
+not something the source states. These docs quote "The pilot was delayed because the supplier went
+bankrupt" as a claim the checker must reject, and before this rule the checker used that quote as
+support for the very same claim. Quotes of four words or more are now ignored as evidence, unless
+the claim is itself about what someone said ("the chief executive said ..."). A passage can start
+or end in the middle of a quote, so a closing mark with no opening one before it closes a quote
+that began earlier. Replayed on the 207 claims from saved live answers, this changed none of them.
+I also tried reading "It is disabled by default" together with the sentence before it, so the
+checker knows what "it" is. That blocked four correct sentences from real answers, so I dropped it.
 "The assumption that revenue fell is incorrect" is judged by what the evidence says about "revenue
 fell": supported if the evidence contradicts it, contradicted if the evidence states it.
 
