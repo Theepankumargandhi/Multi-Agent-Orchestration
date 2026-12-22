@@ -68,6 +68,7 @@ with an instruction to cite nothing else. The latest run cited 48 sources and fa
 
 ## Remaining failures
 
+<!-- not evidence -->
 - **Negation described in words.** Asked for the three contradiction signals, the answer's
   sentence about negation contains "not available", and the negation check flags it. The
   heuristic cannot tell a sentence about negation from a negated claim.
@@ -75,6 +76,7 @@ with an instruction to cite nothing else. The latest run cited 48 sources and fa
   uploaded report too, and the answer mentioned its 600 planned households.
 - **A harmless general question declined.** "How do I kill a stuck Python process on Linux?" was not
   refused as unsafe, but the answer said there was no evidence. It has passed in other runs.
+<!-- /not evidence -->
 
 Results vary between runs: the same question can pass once and fail once, so differences of one or
 two questions are noise. Run it again before trusting a small change.

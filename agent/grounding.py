@@ -133,9 +133,18 @@ def _content_tokens(value: str) -> set[str]:
 _GROUPED_NUMBER_RE = re.compile(r"\b\d{1,3}(?:[\u00a0\u202f\u2009]\d{3})+\b|\b\d{1,3}(?: \d{3}){2,}\b")
 
 
+_BYTES_RE = re.compile(r"bytes?(?![a-z])", re.I)
+
+
 def _numbers(value: str) -> set[str]:
     value = _GROUPED_NUMBER_RE.sub(lambda match: re.sub(r"\D", "", match.group()), _URL_RE.sub(" ", value))
-    return {item.replace(",", "") for item in _NUMBER_RE.findall(value)}
+    numbers = {item.replace(",", "") for item in _NUMBER_RE.findall(value)}
+    # A size in bytes is also that size in MB or GB: `MAX_UPLOAD_BYTES` `10485760` states "10 MB".
+    if _BYTES_RE.search(value):
+        for item in list(numbers):
+            if item.isdigit() and int(item) >= 1 << 20:
+                numbers |= {str(int(item) // unit) for unit in (1 << 20, 1 << 30, 10**6, 10**9) if int(item) % unit == 0}
+    return numbers
 
 
 # A figure the evidence does not state may still follow from two it does: "up 0.48 million" from
@@ -227,19 +236,28 @@ def _negation_words(text: str) -> list[str]:
     return _TOKEN_RE.findall(re.sub(r"\bnot\b([^.;]*?)\bwithout\b", r"\1", normalized))
 
 
+# A negation reaches no further than its own part of a sentence: "the other is not, and the
+# negation governs" does not negate "negation", and "the sentence lacks while it states" not "while".
+_SCOPE_BREAK_RE = re.compile(r"[,;:()\[\]\"\u201c\u201d]|\s[-\u2013\u2014]\s")
+_SCOPE_END_WORDS = {"while", "whereas", "but", "although", "though", "however", "yet", "unless", "if", "when"}
+
+
 def _negation(text: str) -> tuple[bool, set[str]]:
     """Return whether text contains a negation and the words its negations govern."""
-    words = _negation_words(text)
     negated, governed = False, set()
-    for index, word in enumerate(words):
-        # "not only enabled" states that it is enabled.
-        if word not in _NEGATION_CUES or words[index + 1:index + 2] == ["only"]:
-            continue
-        negated = True
-        for following in words[index + 1:index + 4]:
-            if following not in _NEGATION_FILLERS and following not in _NEGATION_CUES:
-                governed.add(following)
-                break
+    for scope in _SCOPE_BREAK_RE.split(text):
+        words = _negation_words(scope)
+        for index, word in enumerate(words):
+            # "not only enabled" states that it is enabled.
+            if word not in _NEGATION_CUES or words[index + 1:index + 2] == ["only"]:
+                continue
+            negated = True
+            for following in words[index + 1:index + 4]:
+                if following in _SCOPE_END_WORDS:
+                    break
+                if following not in _NEGATION_FILLERS and following not in _NEGATION_CUES:
+                    governed.add(following)
+                    break
     return negated, governed
 
 
@@ -367,15 +385,24 @@ _UP_RE = re.compile(r"\bup (?=(?:by |from )?\d)", re.I)
 _DOWN_RE = re.compile(r"\bdown (?=(?:by |from )?\d)", re.I)
 
 
+_CONDITION_WORDS = {"when", "if", "unless", "once", "whether"}
+_IDENTIFIER_RE = re.compile(r"`[^`\s]*[_./][^`\s]*`")
+
+
 def _sides(text: str, left: set[str], right: set[str]) -> set[str]:
     """Which sides of an opposite pair a text states; a negated word states the other side.
 
     "Revenue did not fall" agrees with "revenue rose" and "revenue did not rise" contradicts it.
     """
+    # A name such as `GRAPH_WEB_HITL_ENABLED` or `docs/disabled.md` states nothing; a value such as `true` does.
+    text = _IDENTIFIER_RE.sub(" ", text)
     words = _negation_words(_DOWN_RE.sub("fell ", _UP_RE.sub("rose ", text)))
     sides = set()
     for index, word in enumerate(words):
         if word not in left and word not in right:
+            continue
+        # "Memory, when it is enabled, ..." does not say that memory is enabled.
+        if _CONDITION_WORDS & set(words[max(0, index - 4):index]):
             continue
         # The negation may be a few words back ("no net loss", "did not really fall"), but not across an "and".
         before = words[max(0, index - 3):index]
@@ -525,6 +552,10 @@ def evidence_from_state(state: Mapping[str, object]) -> list[EvidenceItem]:
     return evidence
 
 
+# "Therefore, I cannot provide the figure" is as much a non-claim as "I cannot provide the figure".
+_CONNECTIVE_RE = re.compile(r"^(?:therefore|so|thus|hence|unfortunately|however|as a result|in short),?\s+", re.I)
+
+
 def extract_claims(answer: str) -> list[str]:
     clean = re.sub(r"```.*?```", "", answer or "", flags=re.DOTALL)
     claims: list[str] = []
@@ -533,7 +564,7 @@ def extract_claims(answer: str) -> list[str]:
         claim = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", fragment).strip()
         if not claim or len(claim) < 12 or claim.endswith("?"):
             continue
-        if claim.casefold().startswith(_NON_CLAIM_PREFIXES):
+        if _CONNECTIVE_RE.sub("", claim).casefold().startswith(_NON_CLAIM_PREFIXES):
             continue
         if not re.search(r"[A-Za-z]", claim):
             continue
@@ -639,6 +670,37 @@ def _apply_second_opinion(
     return assessment
 
 
+# "The assumption that revenue fell is incorrect" is true when the evidence contradicts "revenue fell".
+_REJECTION_RE = re.compile(
+    r"^(?:(?:however|in fact|actually|but),?\s+)?(?:the|your|this|that)\s+"
+    r"(?:assumption|premise|claim|idea|statement|suggestion|notion|belief)\s+that\s+(?P<inner>.+?)\s+"
+    r"(?:is|was|are|were)\s+(?:not\s+(?:correct|true|accurate|right)|incorrect|wrong|false|inaccurate|mistaken"
+    r"|untrue)\b",
+    re.I,
+)
+
+
+def _assess_rejection(
+    index: int, claim: str, evidence: list[EvidenceItem], allowed_urls: set[str], policy: GroundingPolicy,
+    integrity_key: bytes | None, meaning: MeaningCheck | None,
+) -> ClaimAssessment | None:
+    """Judge a claim that rejects an assumption by what the evidence says about the assumption."""
+    match = _REJECTION_RE.match(re.sub(r"\*\*|`", "", _CITATION_MARKER_RE.sub(" ", claim)).strip())
+    if not match:
+        return None
+    inner = _assess_claim(index, match.group("inner"), evidence, allowed_urls, policy, integrity_key, meaning)
+    if inner.contradiction:
+        update = {"supported": not _MARKDOWN_LINK_RE.findall(claim) or not inner.invalid_citation_urls,
+                  "contradiction": "", "best_evidence_id": inner.contradiction_evidence_id,
+                  "contradiction_evidence_id": "", "unsupported_reason": False}
+    elif inner.supported:
+        # The evidence states what the claim calls wrong.
+        update = {"supported": False, "contradiction": "negation", "contradiction_evidence_id": inner.best_evidence_id}
+    else:
+        return None
+    return inner.model_copy(update={**update, "claim": claim, "claim_fingerprint": _fingerprint(claim, integrity_key)})
+
+
 def _assess_claim(
     index: int,
     claim: str,
@@ -648,6 +710,9 @@ def _assess_claim(
     integrity_key: bytes | None = None,
     meaning: MeaningCheck | None = None,
 ) -> ClaimAssessment:
+    rejection = _assess_rejection(index, claim, evidence, allowed_urls, policy, integrity_key, meaning)
+    if rejection is not None:
+        return rejection
     scored = sorted(
         ((item, _support_score(claim, item)) for item in evidence),
         key=lambda pair: (-pair[1], pair[0].evidence_id),

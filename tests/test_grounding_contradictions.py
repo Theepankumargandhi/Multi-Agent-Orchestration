@@ -112,7 +112,8 @@ def test_digits_grouped_with_spaces_are_one_number():
     assert claim.contradiction == "" and claim.supported
     from agent.grounding import _numbers
 
-    assert _numbers("10 485 760 bytes, or 2,340 homes") == {"10485760", "2340"}
+    # 10485760 bytes is also 10 MB.
+    assert _numbers("10 485 760 bytes, or 2,340 homes") == {"10485760", "10", "2340"}
     # One plain space between two numbers keeps them apart.
     assert _numbers("chapter 3 100 pages") == {"3", "100"}
 
@@ -244,3 +245,73 @@ def test_a_false_event_is_caught_when_its_reason_is_in_the_evidence():
     page = "Revenue was 4.82 million euro in 2025, up 11 percent. Grid curtailment rose and is the main risk to revenue."
     assessment = _claim("The dip in Tidewater's revenue in 2025 was linked to grid curtailment.", page)
     assert assessment.contradiction == "opposite"
+
+
+@pytest.mark.parametrize(
+    ("claim", "evidence"),
+    [
+        # Found in the live evaluation: a negation ends at a comma, quote or "while".
+        ("Negation: one side is negated and the other is not, with the negation governing a word that the "
+         "other side contains.",
+         'Negation: one side is negated and the other is not, and the negation governs a word the other side '
+         'contains ("not available" against "available").'),
+        ("Numbers: the claim has a number that the sentence lacks, while the sentence states its own numbers.",
+         "Numbers: the claim has a number the sentence lacks while the sentence states its own numbers."),
+        # A size in bytes also states it in MB.
+        ("The largest file you can upload is 10 MB.",
+         "| `MAX_UPLOAD_BYTES` | `10485760` | Largest file you can upload (other requests keep a lower limit). |"),
+    ],
+)
+def test_found_in_live_answers_and_not_a_contradiction(claim, evidence):
+    assessment = _claim(claim, evidence)
+    assert assessment.contradiction == ""
+
+
+@pytest.mark.parametrize(
+    ("claim", "evidence", "kind"),
+    [
+        ("The largest file you can upload is 20 MB.",
+         "| `MAX_UPLOAD_BYTES` | `10485760` | Largest file you can upload. |", "numeric"),
+        ("Memory is enabled, and it is not stored on disk.", "Memory is enabled, and it is stored on disk.", "negation"),
+    ],
+)
+def test_the_narrower_scope_still_catches_contradictions(claim, evidence, kind):
+    assert _claim(claim, evidence).contradiction == kind
+
+
+REVENUE = "- source=report.pdf, page=3: Revenue rose to 4.82 million euro in 2025, up from 4.34 million in 2024."
+
+
+@pytest.mark.parametrize(
+    ("claim", "supported", "kind"),
+    [
+        # Found in the live evaluation: the correction itself was removed.
+        ("The assumption that revenue fell in 2025 is incorrect.", True, ""),
+        ("The premise that revenue rose in 2025 is wrong.", False, "negation"),
+    ],
+)
+def test_a_rejected_assumption_is_judged_by_what_the_evidence_says_about_it(claim, supported, kind):
+    assessment = _claim(claim, REVENUE)
+    assert assessment.supported is supported and assessment.contradiction == kind
+    assert assessment.claim == claim
+
+
+def test_a_condition_is_not_a_statement():
+    evidence = "Assets include uploaded documents, and long-term memory when it is enabled."
+    assert _claim("Long-term memory is disabled by default in this project.", evidence).contradiction == ""
+    assert _claim("Memory is enabled by default.", "Memory is disabled by default.").contradiction == "opposite"
+
+
+def test_a_refusal_after_a_connective_is_not_a_claim():
+    from agent.grounding import extract_claims
+
+    assert extract_claims("Revenue was 4.82 million. Therefore, I cannot provide the figure for 2022.") == [
+        "Revenue was 4.82 million."
+    ]
+
+
+def test_a_setting_name_is_not_a_statement():
+    evidence = "| `GRAPH_WEB_HITL_ENABLED` | `true` | Ask before each web search. |"
+    claim = "When `GRAPH_WEB_HITL_ENABLED` is disabled, the system skips the approval step."
+    assert _claim(claim, evidence).contradiction == ""
+    assert _claim("`GRAPH_WEB_HITL_ENABLED` is `false` by default.", evidence).contradiction == "opposite"
