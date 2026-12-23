@@ -169,6 +169,37 @@ python -m evals.meaning_evaluation         # reruns the labelled claims, no API 
 Then set `GROUNDING_MEANING_CHECK=true`. If the model is missing or fails, the rules decide alone and
 the log says so. The Docker images do not include the model.
 
+## Second look
+
+When the check deletes sentences from an answer about your documents, they are often true and the
+first search just missed the page that says so. With `GROUNDING_SECOND_LOOK=true`, the main agent
+hands only those sentences (at most 4) to a small subagent:
+
+1. It searches the documents again, using each rejected sentence as the query.
+2. If that finds nothing new, it stops and the answer is repaired as usual.
+3. Otherwise it rewrites the answer from the old and new pages, and the checker checks the rewrite.
+4. The rewrite is used only if it has no more contradictions than the original and either passes
+   or keeps more supported claims. If not, the original is repaired as usual.
+
+It runs at most once per answer, never for web answers (searching again would need another
+approval), and never for answers that passed the first time.
+
+I measured it on gpt-4o-mini, reading every answer that changed:
+
+| | Off | On |
+|---|---|---|
+| 50 everyday questions right | 47 | 47 |
+| Answers that needed it | - | 4 of 50 |
+| Citations / invented citations | 44 / 0 | 47 / 0 |
+| 30 trick questions: corrected / gave up / accepted | 17 / 1 / 2 | 16 / 3 / 1 |
+
+It never made an answer worse. In a few it put back deleted sentences with a citation; for example,
+a list of search methods had lost its first two items and it found them. The trick-question
+differences aren't from the subagent: on every one that changed, it either didn't run or found
+nothing better, and the model had simply written a different first draft. When it runs it costs one
+more model call and about 3 seconds. That matters on Groq's free tier (100 requests a day), so it is
+off by default.
+
 ## Streaming checked sentences
 
 A sentence cannot be recalled after an SSE client has received it, so raw draft tokens are never
@@ -199,6 +230,7 @@ GROUNDING_MIN_CLAIM_SCORE=0.22
 GROUNDING_MIN_COVERAGE=0.80
 GROUNDING_FAIL_CLOSED=true
 GROUNDING_MEANING_CHECK=false
+GROUNDING_SECOND_LOOK=false
 GROUNDING_INTEGRITY_KEY=replace-with-a-dedicated-16-character-minimum-secret
 ```
 
