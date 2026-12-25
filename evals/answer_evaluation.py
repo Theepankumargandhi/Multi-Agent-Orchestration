@@ -65,14 +65,15 @@ _ABSTAIN_RE = re.compile(
 )
 
 
-CHECKERS = ("off", "rules", "meaning")
+CHECKERS = ("off", "rules", "meaning", "second-look")
 
 
 def configure_environment(store_dir: Path, provider: str = "groq", checker: str = "rules") -> None:
     """Point the agent at a temporary store; the agent reads these settings when imported.
 
     provider "openai" sends every model call to OpenAI, the safety check included. checker picks the
-    claim check: off, the rules, or the rules with the meaning model's second opinion.
+    claim check: off, the rules, the rules with the meaning model's second opinion, or the rules with
+    the second-look subagent for sentences the check rejects.
     """
     from dotenv import load_dotenv
 
@@ -88,6 +89,7 @@ def configure_environment(store_dir: Path, provider: str = "groq", checker: str 
             "GRAPH_RAG_ENABLED": "false",
             "GROUNDING_VERIFICATION_ENABLED": "false" if checker == "off" else "true",
             "GROUNDING_MEANING_CHECK": "true" if checker == "meaning" else "false",
+            "GROUNDING_SECOND_LOOK": "true" if checker == "second-look" else "false",
             "CACHE_USE_REDIS": "false",
             "AGENT_MEMORY_ENABLED": "false",
             "MCP_TOOLS_ENABLED": "false",
@@ -218,6 +220,7 @@ async def ask(graph, model: str, question: str) -> dict:
         "response": values.get("final_response") or "",
         "route": values.get("route", ""),
         "grounding_action": values.get("grounding_action", ""),
+        "second_look": values.get("second_look") or {},
         "safety_blocked": bool(values.get("safety_blocked")),
         "paused_for_web_approval": bool(snapshot.next),
         "seconds": round(seconds, 2),
@@ -320,7 +323,8 @@ def add_run_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--provider", choices=["groq", "openai"], default="groq",
                         help="Where every model call goes (default groq).")
     parser.add_argument("--checker", choices=CHECKERS, default="rules",
-                        help="Claim check: off, rules (default), or rules plus the meaning model.")
+                        help="Claim check: off, rules (default), rules plus the meaning model, "
+                        "or rules plus the second-look subagent.")
 
 
 def check_provider(args: argparse.Namespace) -> str | None:
