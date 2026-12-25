@@ -18,6 +18,12 @@ const WHY_CONTRADICTED: Record<string, string> = {
   meaning: 'Your documents say something different.',
 };
 
+const WHY_MISSING: Record<string, string> = {
+  reason: 'Your documents cover this, but not the reason it gives.',
+  rate: 'Your documents give this figure, but not for the period it states.',
+  without_asking: "Your documents cover this, but don't say it happens without asking.",
+};
+
 function status(claim: CheckedClaim): { label: string; tone: string; why: string } {
   if (claim.status === 'supported') return { label: 'Supported', tone: 'green', why: '' };
   if (claim.status === 'contradicted')
@@ -29,9 +35,9 @@ function status(claim: CheckedClaim): { label: string; tone: string; why: string
   return {
     label: 'Not in your documents',
     tone: 'amber',
-    why: claim.unsupported_reason
-      ? 'Your documents cover this, but not the reason it gives.'
-      : 'Nothing in your documents says this.',
+    why:
+      WHY_MISSING[claim.unsupported_detail ?? (claim.unsupported_reason ? 'reason' : '')] ??
+      'Nothing in your documents says this.',
   };
 }
 

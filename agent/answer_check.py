@@ -91,8 +91,9 @@ def check_answer(answer: str, question: str, passages: Passages) -> dict[str, An
             status, decided_by = "contradicted", by_id.get(claim.contradiction_evidence_id)
         else:
             status = "supported" if claim.supported else "unsupported"
-            # For a reason the documents do not give, show what they say about the subject instead.
-            shown = claim.supported or claim.unsupported_reason
+            # For a detail the documents do not give (a reason, a period, "without asking"),
+            # show what they say about the subject instead.
+            shown = claim.supported or bool(claim.unsupported_detail)
             decided_by = by_id.get(claim.best_evidence_id) if shown else None
         results.append(
             {
@@ -100,6 +101,7 @@ def check_answer(answer: str, question: str, passages: Passages) -> dict[str, An
                 "status": status,
                 "contradiction": claim.contradiction or None,
                 "unsupported_reason": claim.unsupported_reason,
+                "unsupported_detail": claim.unsupported_detail or None,
                 "support_score": claim.support_score,
                 "evidence": passage(decided_by.text) if decided_by else None,
             }

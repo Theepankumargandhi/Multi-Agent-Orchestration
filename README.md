@@ -196,7 +196,9 @@ A live smoke test against Groq is opt-in:
 
 - The grounding check is a deterministic heuristic, not an entailment model. It misses paraphrased
   opposites outside its word lists, unit conversions other than bytes to MB and GB, implicit
-  negation, and sentences whose subject is only a pronoun ("It is disabled by default"). Measured results are in
+  negation, and sentences whose subject is only a pronoun ("It is disabled by default"). It checks
+  that a figure belongs to the same period ("2 cents" is not "2 cents a month"), but not that it
+  belongs to the same thing. Measured results are in
   [docs/grounding-verification.md](docs/grounding-verification.md).
 - The offline gates test logic with authored cases. Answer accuracy is measured separately on 50
   questions; scoring is strict keyword matching, and results vary by a question or two between runs.

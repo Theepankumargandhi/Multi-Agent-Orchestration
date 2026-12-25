@@ -42,3 +42,12 @@ def test_only_the_first_twelve_claims_are_checked_and_the_rest_are_counted():
     result = answer_check.check_answer(answer, "", passages)
     assert result["total_claims"] == 12 and result["skipped_claims"] == 3
     assert "claim 12 holds" not in result["verified_answer"]
+
+
+def test_a_missing_detail_is_named_with_the_passage_that_covers_the_rest():
+    def costs(query, limit):
+        return ["- source=docs/eval.md, page=1, fused=0.03: With gpt-4o-mini a full run cost about 2 cents in December 2026."]
+
+    claim = answer_check.check_answer("The monthly hosting cost is about 2 cents.", "", costs)["claims"][0]
+    assert (claim["status"], claim["unsupported_detail"]) == ("unsupported", "rate")
+    assert claim["evidence"]["source"] == "docs/eval.md"

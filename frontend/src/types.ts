@@ -30,6 +30,7 @@ export type CheckedClaim = {
   status: 'supported' | 'unsupported' | 'contradicted';
   contradiction: 'numeric' | 'negation' | 'opposite' | 'meaning' | null;
   unsupported_reason: boolean;
+  unsupported_detail?: 'reason' | 'rate' | 'without_asking' | null;
   evidence: { source: string; page: number | null; text: string } | null;
 };
 export type CheckResult = {
