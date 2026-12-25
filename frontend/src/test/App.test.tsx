@@ -36,7 +36,7 @@ function server(
     if (path === '/api/check')
       return json({
         verdict: 'partly_supported',
-        total_claims: 2,
+        total_claims: 3,
         supported_claims: 1,
         contradicted_claims: 1,
         skipped_claims: 0,
@@ -54,6 +54,14 @@ function server(
             contradiction: 'numeric',
             unsupported_reason: false,
             evidence: { source: 'report.pdf', page: 4, text: 'The pier was closed for 6 days.' },
+          },
+          {
+            claim: 'Hosting costs 2 cents a month.',
+            status: 'unsupported',
+            contradiction: null,
+            unsupported_reason: false,
+            unsupported_detail: 'rate',
+            evidence: { source: 'eval.md', page: 1, text: 'A full run cost about 2 cents.' },
           },
         ],
         verified_answer: 'Revenue rose 11 percent.',
@@ -183,7 +191,10 @@ describe('CiteRight UI (authored HTTP responses, no provider)', () => {
     expect(await screen.findByText('Contradicted')).toBeTruthy();
     expect(screen.getByText('Your documents give a different figure.')).toBeTruthy();
     expect(screen.getByText('The pier was closed for 6 days.')).toBeTruthy();
-    expect(screen.getByText(/1 of 2 claims supported, 1 contradicted/)).toBeTruthy();
+    expect(
+      screen.getByText('Your documents give this figure, but not for the period it states.'),
+    ).toBeTruthy();
+    expect(screen.getByText(/1 of 3 claims supported, 1 contradicted/)).toBeTruthy();
     const check = calls.find((c) => c.path === '/api/check');
     expect(JSON.parse(String(check?.init?.body))).toEqual({
       answer: 'Revenue rose 11 percent. The pier was closed for 11 days.',

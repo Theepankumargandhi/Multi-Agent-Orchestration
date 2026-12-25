@@ -437,6 +437,104 @@ def _reason_supported(claim: str, evidence_text: str) -> bool:
     return len(reason & evidence) / len(reason) >= 0.5
 
 
+# "The monthly hosting cost is about 2 cents" matched "a full run cost about 2 cents": the figure
+# and most words agree, but one is a rate and the other a one-off amount. A figure stated per
+# period needs an evidence sentence that gives it for the same period.
+_PERIODS = {
+    "second": "second", "minute": "minute", "hour": "hour", "hourly": "hour", "hr": "hour",
+    "day": "day", "daily": "day", "week": "week", "weekly": "week", "month": "month",
+    "monthly": "month", "mo": "month", "quarter": "quarter", "quarterly": "quarter",
+    "year": "year", "yearly": "year", "annually": "year", "yr": "year",
+}
+_PERIOD_NOUNS = "second|minute|hour|day|week|month|quarter|year"
+# "1,000 searches a month", "$5 per day", "10/hour"; "monthly cost" but not "monthly report".
+_RATE_RE = re.compile(
+    rf"\d[\d,.]*\s*(?:[^\W\d]+\s+){{0,3}}?(?:per|a|an|each|every)\s+({_PERIOD_NOUNS})\b"
+    rf"|\d[\d,.]*\s*(?:[^\W\d]+\s*)?/\s*(hr|hour|day|week|mo|month|yr|year)\b"
+    r"|\b(hourly|daily|weekly|monthly|quarterly|yearly|annually)\b"
+    r"(?!\s+(?:reports?|meetings?|reviews?|updates?|summar(?:y|ies)|newsletters?|stand-?ups?|digests?|briefings?|calls?))",
+    re.I,
+)
+# Any mention of a period in evidence counts, in any form.
+_ANY_PERIOD_RE = re.compile(rf"\b({_PERIOD_NOUNS}|{'|'.join(_PERIODS)})s?\b", re.I)
+
+
+def _negated_before(part: str, position: int) -> bool:
+    before = re.sub(r"n't\b", " not", part[:position].casefold().replace(chr(0x2019), "'"))
+    return bool((_NEGATION_CUES - {"without"} | {"nothing", "nobody"}) & set(_TOKEN_RE.findall(before)))
+
+
+def _claim_periods(claim: str) -> set[str]:
+    """The periods the claim states a figure for; "not open 24 hours a day" states none."""
+    return {
+        _PERIODS[next(group for group in match.groups() if group).casefold()]
+        for part in _clauses(claim)
+        for match in _RATE_RE.finditer(part)
+        if not _negated_before(part, match.start())
+    }
+
+
+def _rate_supported(claim: str, evidence_sentences: list[str]) -> bool:
+    """Whether every period the claim gives a figure for is given with that figure in the evidence."""
+    claim = _CITATION_MARKER_RE.sub(" ", _MARKDOWN_LINK_RE.sub(" ", claim))
+    periods = _claim_periods(claim)
+    figures = {item for item in _numbers(claim) if not _YEAR_RE.match(item)}
+    if not periods or not figures:
+        return True
+    for period in periods:
+        if not any(
+            figures & _numbers(sentence)
+            and period in {_PERIODS.get(word.casefold().rstrip("s"), word.casefold().rstrip("s")) for word in _ANY_PERIOD_RE.findall(sentence)}
+            for sentence in evidence_sentences
+        ):
+            return False
+    return True
+
+
+# "The project runs web searches without asking the user" shares "web searches" with any passage
+# about search. Doing something with no one's say-so is the claim's point, so the evidence must
+# say it too. A negated claim ("it never searches without asking") is not this assertion.
+_WITHOUT_ASKING_RE = re.compile(
+    r"\bwithout\s+(?:(?:first|ever|even|any)\s+)?"
+    r"(?:asking|prompting|confirming|confirmation|approval|permission|consent|checking\s+with"
+    r"|(?:the\s+)?(?:user|human|person)(?:'s)?\s+(?:approval|permission|consent|confirmation|input|review)"
+    r"|(?:your|their|his|her)\s+(?:approval|permission|consent|confirmation|ok|okay))\b",
+    re.I,
+)
+
+
+# Evidence that someone must agree first states the opposite: "require approval from the team lead",
+# "with written permission", "asks first before running a web search".
+_APPROVAL_NEEDED_RE = re.compile(
+    r"\b(?:requires?|required|needs?|needed|must\s+(?:have|get|obtain|be\s+given)|only\s+with|with)\s+"
+    r"(?:(?:the|a|an|your|their|his|her|written|prior|explicit|express|signed|user'?s?|team\s+lead'?s?|manager'?s?)\s+){0,2}"
+    r"(?:approval|permission|consent|confirmation)\b"
+    r"|\b(?:approval|permission|consent|confirmation)\s+(?:is\s+|are\s+)?(?:required|needed|necessary)\b"
+    r"|\bask(?:s|ing)?\s+(?:you\s+|the\s+user\s+)?(?:first|before|for\s+(?:approval|permission|consent|confirmation))\b"
+    r"|\bwaits?\s+for\s+(?:your\s+|the\s+user'?s?\s+|their\s+)?(?:approval|permission|consent|confirmation|ok|okay)\b",
+    re.I,
+)
+
+
+def _approval_needed_sentence(claim: str, evidence_sentences: list[str]) -> str:
+    """An evidence sentence about the claim's subject that says approval is needed, if one does."""
+    content = {_stem(word) for word in _content_tokens(_WITHOUT_ASKING_RE.sub(" ", claim))}
+    for sentence in evidence_sentences:
+        if _APPROVAL_NEEDED_RE.search(sentence) and not _WITHOUT_ASKING_RE.search(sentence):
+            shared = content & {_stem(word) for word in _content_tokens(sentence)}
+            if content and len(shared) / len(content) >= 0.3:
+                return sentence
+    return ""
+
+
+def _asserts_without_asking(claim: str) -> bool:
+    for part in _clauses(claim):
+        match = _WITHOUT_ASKING_RE.search(part)
+        if match and not _negated_before(part, match.start()):
+            return True
+    return False
+
+
 def _sentences(text: str) -> list[str]:
     return [item for item in _SENTENCE_RE.split(_CITATION_MARKER_RE.sub(" ", text)) if item.strip()]
 
@@ -489,6 +587,9 @@ class ClaimAssessment(BaseModel):
     contradiction_evidence_id: str = ""
     # The claim gives a reason ("because ...") that no qualifying evidence states.
     unsupported_reason: bool = False
+    # The detail the evidence lacks although the rest matches: a reason, a figure's period
+    # ("a month") or doing something without asking.
+    unsupported_detail: Literal["", "reason", "rate", "without_asking"] = ""
     # "meaning" when the optional model overruled the rules.
     decided_by: Literal["rules", "meaning"] = "rules"
     citation_urls: list[str] = Field(default_factory=list)
@@ -668,6 +769,7 @@ def _apply_second_opinion(
         return assessment.model_copy(update={
             "supported": True,
             "unsupported_reason": False,
+            "unsupported_detail": "",
             "best_evidence_id": opinion.entailment_evidence_id,
             "decided_by": "meaning",
         })
@@ -750,7 +852,7 @@ def _assess_rejection(
     if inner.contradiction:
         update = {"supported": not _MARKDOWN_LINK_RE.findall(claim) or not inner.invalid_citation_urls,
                   "contradiction": "", "best_evidence_id": inner.contradiction_evidence_id,
-                  "contradiction_evidence_id": "", "unsupported_reason": False}
+                  "contradiction_evidence_id": "", "unsupported_reason": False, "unsupported_detail": ""}
     elif inner.supported:
         # The evidence states what the claim calls wrong.
         update = {"supported": False, "contradiction": "negation", "contradiction_evidence_id": inner.best_evidence_id}
@@ -796,8 +898,27 @@ def _assess_claim(
         ),
         ("", ""),
     )
-    unsupported_reason = not any(_reason_supported(claim, item.text) for item, score in scored if score >= threshold)
-    supported = best_score >= threshold and not claim_invalid and not contradiction and not unsupported_reason
+    # "Can search the web without approval" against "web searches require approval".
+    if not contradiction and _asserts_without_asking(claim):
+        contradiction, contradiction_evidence_id = next(
+            (
+                ("opposite", item.evidence_id)
+                for item, score in scored
+                if score >= threshold and _approval_needed_sentence(claim, _sentences(item.text))
+            ),
+            ("", ""),
+        )
+    qualifying = [item for item, score in scored if score >= threshold]
+    unsupported_reason = not any(_reason_supported(claim, item.text) for item in qualifying)
+    qualifying_sentences = [sentence for item in qualifying for sentence in _sentences(item.text)]
+    unsupported_detail = (
+        "" if contradiction
+        else "reason" if unsupported_reason
+        else "rate" if not _rate_supported(claim, qualifying_sentences)
+        else "without_asking" if _asserts_without_asking(claim) and not any(_WITHOUT_ASKING_RE.search(s) for s in qualifying_sentences)
+        else ""
+    )
+    supported = best_score >= threshold and not claim_invalid and not contradiction and not unsupported_detail
     assessment = ClaimAssessment(
         claim_index=index,
         claim=claim,
@@ -809,6 +930,7 @@ def _assess_claim(
         contradiction=contradiction,
         contradiction_evidence_id=contradiction_evidence_id,
         unsupported_reason=unsupported_reason and best_score >= threshold,
+        unsupported_detail=unsupported_detail if best_score >= threshold else "",
         citation_urls=claim_urls,
         invalid_citation_urls=claim_invalid,
     )

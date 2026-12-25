@@ -67,8 +67,9 @@ def check_answer(answer: str, question: str = "") -> dict[str, Any]:
     """Check each claim in `answer` against the user's documents.
 
     Evidence is retrieved for the question (if given) and for each claim. Every claim comes back
-    as "supported", "unsupported" (the documents do not say it, or not for the reason it gives:
-    `unsupported_reason`) or "contradicted" (they say
+    as "supported", "unsupported" (the documents do not say it, or not with the detail it gives:
+    `unsupported_detail` is "reason", "rate" for a figure per period, or "without_asking") or
+    "contradicted" (they say
     otherwise: a different number, a negation, an opposite word, or, with the optional meaning
     check on, a conflicting meaning), with the deciding passage.
     `verified_answer` keeps only the supported sentences ("" when none is supported). At most 12

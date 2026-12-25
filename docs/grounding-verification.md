@@ -63,6 +63,27 @@ the reason's content words must appear in evidence that supports the claim; othe
 unsupported (`unsupported_reason`). A reason paraphrased with entirely different words is also
 rejected.
 
+**Figures per period.** Asked for the monthly hosting cost, gpt-4o-mini answered "about 2 cents a
+month". The docs only say "a full run cost about 2 cents", a one-off amount for one test run. The
+figure and most of the words matched, so the claim passed. Now a figure given per period ("a month",
+"per day", "monthly", "/hour") needs an evidence sentence that has the same figure and the same
+period (`unsupported_detail: "rate"`). "Not open 24 hours a day" doesn't claim a rate, and "monthly
+report" isn't one.
+
+**Doing something without asking.** "The project runs web searches automatically without asking"
+passed because the retrieved passage was about web search backends, and those words matched. A
+claim that something happens without asking, approval, permission or consent now has to be backed
+by evidence that says so (`unsupported_detail: "without_asking"`). If the evidence says approval is
+needed ("require approval from the team lead", "with written permission", "asks first"), the claim
+is contradicted instead. That also means "the assumption that it can search without approval is
+incorrect" counts as a supported correction. A negated claim ("it never searches without asking")
+is left alone.
+
+Before merging, I replayed 463 saved answers from earlier live runs (1,463 claims) through the old
+and new checker. Exactly 12 claims changed, and all 12 were those two wrong claims, repeated across
+runs. None of the 207 claims from real answers or the labelled claims changed for the worse; one more
+wrong labelled claim is now blocked ("Tenants may keep a dog without asking anyone").
+
 **Negation.** A negated word states its opposite, so "revenue did not fall" agrees with "revenue rose"
 and "revenue did not rise" contradicts it. Before this, the first was removed and the second
 released, which mattered most when a user's question assumed something false and the answer

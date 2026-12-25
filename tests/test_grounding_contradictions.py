@@ -349,3 +349,91 @@ def test_on_and_off_by_default_mean_enabled_and_disabled(claim, contradicted):
     notes = "- source=docs/memory.md, page=1, hybrid=0.03: Long-term memory is disabled by default."
     result = verify_grounding(route="rag", answer=claim, evidence=evidence_from_state({"rag_notes": notes}))
     assert bool(result.claims[0].contradiction) is contradicted
+
+
+@pytest.mark.parametrize(
+    ("claim", "kept"),
+    [
+        # A one-off amount does not support the same figure as a rate.
+        ("The monthly hosting cost is about 2 cents.", False),
+        ("Hosting costs about 2 cents per month.", False),
+        ("A full run cost about 2 cents in December 2026.", True),
+        # The same figure for the same period, in other words.
+        ("Tavily allows 1,000 searches per month on the free tier.", True),
+        ("Tavily's free tier is limited to 1,000 searches a day.", False),
+    ],
+)
+def test_a_figure_given_per_period_needs_that_period_in_the_evidence(claim, kept):
+    notes = (
+        "- source=docs/eval.md, page=1, hybrid=0.03: With gpt-4o-mini a full run cost about 2 cents in December 2026. "
+        "Hosting runs on the free tier. Tavily (free tier: 1,000 searches a month) is the primary search backend."
+    )
+    result = verify_grounding(route="rag", answer=claim, evidence=evidence_from_state({"rag_notes": notes}))
+    assert result.claims[0].supported is kept
+    assert (result.claims[0].unsupported_detail == "rate") is (not kept)
+
+
+def test_a_monthly_report_is_not_a_rate():
+    notes = "- source=ops.md, page=1, hybrid=0.03: The incident report lists 5 incidents at the Clifden site."
+    result = verify_grounding(route="rag", answer="The monthly report lists 5 incidents at the Clifden site.", evidence=evidence_from_state({"rag_notes": notes}))
+    assert result.claims[0].unsupported_detail != "rate"
+
+
+SEARCH_BACKENDS = (
+    "- source=README.md, page=9, hybrid=0.03: The project uses Tavily as the primary web search backend "
+    "(free tier: 1,000 searches a month). If Tavily fails, the project falls back to free web search backends."
+)
+
+
+@pytest.mark.parametrize(
+    ("claim", "kept"),
+    [
+        ("The project runs web searches automatically without asking the user.", False),
+        ("Web searches run without your approval when Tavily is configured.", False),
+        # Negated, it does not assert doing anything without asking.
+        ("The project never runs a web search without asking first.", True),
+        ("Tavily is the primary web search backend for the project.", True),
+    ],
+)
+def test_doing_something_without_asking_must_be_in_the_evidence(claim, kept):
+    result = verify_grounding(route="rag", answer=claim, evidence=evidence_from_state({"rag_notes": SEARCH_BACKENDS}))
+    assert (result.claims[0].unsupported_detail == "without_asking") is (not kept)
+    if not kept:
+        assert not result.claims[0].supported
+
+
+@pytest.mark.parametrize(
+    ("evidence", "claim"),
+    [
+        ("Web searches by the assistant require approval from the team lead before they run.",
+         "The assistant can run web searches without approval."),
+        ("Tenants may keep one cat or dog with written permission; reptiles are not permitted.",
+         "Tenants may keep a dog without asking anyone."),
+        ("The project asks first before running a web search.",
+         "The project runs a web search without asking the user."),
+    ],
+)
+def test_without_asking_is_the_opposite_of_needing_approval(evidence, claim):
+    notes = f"- source=guide.pdf, page=2, hybrid=0.03: {evidence}"
+    result = verify_grounding(route="rag", answer=claim, evidence=evidence_from_state({"rag_notes": notes}))
+    assert result.claims[0].contradiction in {"opposite", "negation"}
+    assert not result.claims[0].supported
+
+
+def test_rejecting_without_approval_is_a_supported_correction():
+    notes = "- source=handbook.pdf, page=3, hybrid=0.03: Web searches by the assistant require approval from the team lead."
+    answer = "The assumption that the assistant can search the web without approval is incorrect."
+    claim = verify_grounding(route="rag", answer=answer, evidence=evidence_from_state({"rag_notes": notes})).claims[0]
+    assert claim.supported and claim.unsupported_detail == ""
+
+
+def test_evidence_that_says_without_asking_supports_the_claim():
+    notes = "- source=docs/jobs.md, page=1, hybrid=0.03: Nightly backups run automatically without asking the operator."
+    result = verify_grounding(route="rag", answer="Nightly backups run without asking the operator.", evidence=evidence_from_state({"rag_notes": notes}))
+    assert result.claims[0].supported
+
+
+def test_a_negated_rate_is_not_a_figure_claimed_for_that_period():
+    notes = "- source=handbook.pdf, page=1, hybrid=0.03: The service desk is open from 07:30 to 18:00 on working days."
+    result = verify_grounding(route="rag", answer="The service desk is not open 24 hours a day.", evidence=evidence_from_state({"rag_notes": notes}))
+    assert result.claims[0].unsupported_detail != "rate"
